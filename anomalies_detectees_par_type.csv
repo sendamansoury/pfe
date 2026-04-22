@@ -1,0 +1,7 @@
+Lien,Chute,Chute sévère,Congestion,Dégradation,Perte paquets,Spike,Spike critique,Spike modéré
+GAB_0012→GAB_0016,0,0,0,0,0,0,0,0
+GAB_0016→GAB_0012,0,0,0,0,0,0,0,0
+GAB_0016→GAB_0027,0,0,0,0,0,0,0,0
+GAB_0027→GAB_0016,0,0,0,0,0,0,0,0
+GAB_0012→GAB_0027,0,0,0,0,0,0,0,0
+GAB_0027→GAB_0012,0,0,0,0,0,0,0,0
