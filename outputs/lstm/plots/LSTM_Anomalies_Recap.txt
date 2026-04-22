@@ -1,0 +1,28 @@
+RECAP FINAL - LSTM AUTOENCODER
+================================================================================
+
+Total points     : 20,432
+Total anomalies  : 10 (0.05%)
+
+Top 10 Links:
+                                              total_points  anomalies  anomaly_rate  max_score  avg_score most_common_type  anomaly_rate_%
+link                                                                                                                                      
+GAB_0016_UPE_X2-M8_0164/GigabitEthernet0/7/0          3407          3        0.0009        1.0     0.2658           Normal            0.09
+GAB_0027_PE_X8_0014/GigabitEthernet3/0/3              3405          3        0.0009        1.0     0.1749           Normal            0.09
+GAB_0012_PE_X8_0019/GigabitEthernet1/1/0              3404          2        0.0006        1.0     0.2028           Normal            0.06
+GAB_0012_PE_X8_0019/GigabitEthernet1/0/2              3403          1        0.0003        1.0     0.3584           Normal            0.03
+GAB_0027_PE_X8_0014/GigabitEthernet3/0/1              3406          1        0.0003        1.0     0.4196           Normal            0.03
+GAB_0016_UPE_X2-M8_0164/GigabitEthernet0/3/0          3407          0        0.0000        1.0     0.1099           Normal            0.00
+
+Top 10 Critical Anomalies:
+                                           link           timestamp  anomaly_score  severity       anomaly_type
+0      GAB_0027_PE_X8_0014/GigabitEthernet3/0/3 2026-03-22 15:50:00       1.000000  Critique  Variation Mineure
+1      GAB_0012_PE_X8_0019/GigabitEthernet1/1/0 2026-03-22 15:35:00       1.000000  Critique  Variation Mineure
+2  GAB_0016_UPE_X2-M8_0164/GigabitEthernet0/7/0 2026-03-19 17:55:00       1.000000  Critique  Variation Mineure
+3      GAB_0012_PE_X8_0019/GigabitEthernet1/0/2 2026-03-29 14:35:00       1.000000  Critique  Variation Mineure
+4      GAB_0027_PE_X8_0014/GigabitEthernet3/0/1 2026-03-26 07:55:00       1.000000  Critique  Variation Mineure
+5  GAB_0016_UPE_X2-M8_0164/GigabitEthernet0/7/0 2026-03-19 18:00:00       0.999218  Critique  Variation Mineure
+6      GAB_0027_PE_X8_0014/GigabitEthernet3/0/3 2026-03-22 15:45:00       0.998346  Critique  Variation Mineure
+7  GAB_0016_UPE_X2-M8_0164/GigabitEthernet0/7/0 2026-03-19 18:05:00       0.992222  Critique  Variation Mineure
+8      GAB_0027_PE_X8_0014/GigabitEthernet3/0/3 2026-03-22 15:40:00       0.989742  Critique  Variation Mineure
+9      GAB_0012_PE_X8_0019/GigabitEthernet1/1/0 2026-03-22 15:30:00       0.989254  Critique  Variation Mineure
