@@ -1,197 +1,166 @@
 import { useState } from "react";
 import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  ReferenceLine,
-  Legend,
-  AreaChart,
-  Area,
-  BarChart,
-  Bar,
+  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
+  ResponsiveContainer, ReferenceLine, BarChart, Bar, Cell,
 } from "recharts";
-import { trafficData24h, trafficData7d } from "../data/mockData";
-import { TrendingUp, TrendingDown, Zap } from "lucide-react";
+import { TrendingUp, Clock, Activity, AlertTriangle } from "lucide-react";
+import {
+  prophetPredictions, prophetAlertReport, ALL_LINKS, LINK_STATUS,
+} from "../data/realData";
 
-type Period = "24h" | "7d";
-type ChartType = "line" | "area";
-
-const CustomTooltip = ({ active, payload, label }: any) => {
-  if (active && payload && payload.length) {
-    return (
-      <div className="bg-gray-900 border border-gray-700 rounded-xl p-3 shadow-xl">
-        <p className="text-gray-400 text-xs mb-2 font-medium">{label}</p>
-        {payload.map((entry: any, i: number) => (
-          <div key={i} className="flex items-center gap-2 text-xs">
-            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }} />
-            <span className="text-gray-400">{entry.name}:</span>
-            <span className="text-white font-bold">{entry.value} Mbps</span>
-          </div>
-        ))}
-      </div>
-    );
-  }
-  return null;
-};
+const ORANGE = "#FF6600";
 
 export default function TrafficSection() {
-  const [period, setPeriod] = useState<Period>("24h");
-  const [chartType, setChartType] = useState<ChartType>("area");
+  const [selectedLink, setSelectedLink] = useState<string>(ALL_LINKS[0]);
 
-  const data = period === "24h" ? trafficData24h : trafficData7d;
-  const unit = period === "7d" ? "Gbps" : "Mbps";
+  const linkData = prophetPredictions.filter(r => r.link === selectedLink);
+  const report   = prophetAlertReport.find(r => r.liaison === selectedLink)!;
+  const status   = LINK_STATUS[selectedLink];
 
-  const maxIn = Math.max(...data.map(d => d.inbound));
-  const maxOut = Math.max(...data.map(d => d.outbound));
-  const avgIn = Math.round(data.reduce((s, d) => s + d.inbound, 0) / data.length);
-  const avgOut = Math.round(data.reduce((s, d) => s + d.outbound, 0) / data.length);
+  const chartData = linkData.map(r => ({
+    hour:   r.hour,
+    réel:   Math.round(r.real),
+    prédit: Math.round(r.yhat),
+    bande_sup: Math.round(r.yhat_upper),
+    bande_inf: Math.round(r.yhat_lower),
+    p90:    Math.round(r.p90),
+  }));
 
-  const anomalyPoints = trafficData24h.filter((d: any) => d.anomaly).map(d => d.time);
+  const maxReal  = Math.max(...linkData.map(r => r.real));
+  const avgPred  = Math.round(linkData.reduce((s, r) => s + r.yhat, 0) / linkData.length);
+  const alerteH  = report.h_alerte + report.h_critique;
+
+  // Per-link max utilization for the bottom bar chart
+  const perLinkMax = prophetAlertReport.map(r => ({
+    link:  r.liaison.replace("GAB_00", "").replace("→", "→"),
+    pct:   r.max_pct,
+    color: LINK_STATUS[r.liaison].color,
+  }));
 
   return (
-    <div className="space-y-6">
-      {/* Quick stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+    <div className="space-y-4">
+
+      {/* Link selector */}
+      <div className="flex flex-wrap gap-2">
+        {ALL_LINKS.map(l => {
+          const st = LINK_STATUS[l];
+          const active = l === selectedLink;
+          return (
+            <button key={l} onClick={() => setSelectedLink(l)}
+              className="text-xs px-3 py-1.5 rounded-lg font-mono font-semibold transition-all"
+              style={active
+                ? { background: st.color, color: "#fff", boxShadow: `0 3px 10px ${st.color}55` }
+                : { background: "#1a1a1a", color: "#666", border: "1px solid #222" }
+              }>
+              {l}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* KPIs */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
-          { label: "Pic Inbound", value: `${maxIn} Mbps`, icon: TrendingUp, color: "text-indigo-400", bg: "bg-indigo-500/10" },
-          { label: "Pic Outbound", value: `${maxOut} Mbps`, icon: TrendingDown, color: "text-cyan-400", bg: "bg-cyan-500/10" },
-          { label: "Moy. Inbound", value: `${avgIn} Mbps`, icon: TrendingUp, color: "text-purple-400", bg: "bg-purple-500/10" },
-          { label: "Moy. Outbound", value: `${avgOut} Mbps`, icon: Zap, color: "text-amber-400", bg: "bg-amber-500/10" },
-        ].map((item) => (
-          <div key={item.label} className="bg-gray-900 border border-gray-800 rounded-xl p-4">
-            <div className={`w-8 h-8 rounded-lg ${item.bg} flex items-center justify-center mb-3`}>
-              <item.icon size={16} className={item.color} />
+          { label: "Statut Prophet",   value: report.statut,              icon: Activity,       color: status.color },
+          { label: "Pic utilisation",  value: `${report.max_pct}%`,       icon: TrendingUp,     color: status.color },
+          { label: "Heure pic",        value: report.heure_max,            icon: Clock,          color: "#8b5cf6" },
+          { label: "Heures alerte",    value: `${alerteH}h / 24h`,        icon: AlertTriangle,  color: alerteH > 0 ? "#ef4444" : "#22c55e" },
+        ].map(({ label, value, icon: Icon, color }) => (
+          <div key={label} className="rounded-xl p-3" style={{ background: "#141414", border: "1px solid #1f1f1f" }}>
+            <div className="flex items-center gap-2 mb-1">
+              <Icon size={12} style={{ color }} />
+              <span className="text-xs" style={{ color: "#444" }}>{label}</span>
             </div>
-            <p className="text-gray-500 text-xs uppercase tracking-wide">{item.label}</p>
-            <p className="text-white font-bold text-xl mt-1">{item.value}</p>
+            <p className="font-bold text-lg" style={{ color }}>{value}</p>
           </div>
         ))}
       </div>
 
-      {/* Main Traffic Chart */}
-      <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+      {/* Main chart */}
+      <div className="rounded-2xl p-4" style={{ background: "#141414", border: "1px solid #1f1f1f" }}>
+        <div className="flex items-center justify-between mb-3">
           <div>
-            <h3 className="text-white font-semibold text-base">Évolution du Trafic Réseau</h3>
-            <p className="text-gray-500 text-xs mt-0.5">Trafic entrant et sortant {period === "24h" ? "— aujourd'hui" : "— 7 derniers jours"}</p>
+            <p className="text-xs font-semibold" style={{ color: "#888" }}>Trafic 24h — {selectedLink}</p>
+            <p className="text-xs mt-0.5" style={{ color: "#444" }}>
+              Valeurs réelles vs prédites Prophet · MAE {report.mae} Mbps · MAPE {report.mape}%
+            </p>
           </div>
-          <div className="flex items-center gap-2">
-            {/* Period toggle */}
-            <div className="flex bg-gray-800 rounded-lg p-0.5">
-              {(["24h", "7d"] as Period[]).map(p => (
-                <button
-                  key={p}
-                  onClick={() => setPeriod(p)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
-                    period === p ? "bg-indigo-600 text-white" : "text-gray-400 hover:text-white"
-                  }`}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-            {/* Chart type */}
-            <div className="flex bg-gray-800 rounded-lg p-0.5">
-              {(["area", "line"] as ChartType[]).map(t => (
-                <button
-                  key={t}
-                  onClick={() => setChartType(t)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
-                    chartType === t ? "bg-indigo-600 text-white" : "text-gray-400 hover:text-white"
-                  }`}
-                >
-                  {t === "area" ? "Aire" : "Ligne"}
-                </button>
-              ))}
-            </div>
+          <div className="flex items-center gap-3 text-xs" style={{ color: "#555" }}>
+            <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-indigo-400 inline-block rounded" /> Réel</span>
+            <span className="flex items-center gap-1"><span className="w-3 h-0.5 inline-block rounded" style={{ background: ORANGE }} /> Prédit</span>
+            <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-cyan-600 inline-block rounded opacity-50" /> P90</span>
           </div>
         </div>
-
-        <ResponsiveContainer width="100%" height={300}>
-          {chartType === "area" ? (
-            <AreaChart data={data} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
-              <defs>
-                <linearGradient id="colorIn" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#6366f1" stopOpacity={0.3} />
-                  <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
-                </linearGradient>
-                <linearGradient id="colorOut" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.3} />
-                  <stop offset="95%" stopColor="#06b6d4" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
-              <XAxis dataKey="time" tick={{ fill: "#6b7280", fontSize: 11 }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fill: "#6b7280", fontSize: 11 }} axisLine={false} tickLine={false} unit={` ${unit}`} />
-              <Tooltip content={<CustomTooltip />} />
-              <Legend formatter={(v) => <span style={{ color: "#9ca3af", fontSize: "12px" }}>{v}</span>} />
-              {period === "24h" && anomalyPoints.map(t => (
-                <ReferenceLine key={t} x={t} stroke="#f43f5e" strokeDasharray="4 2" strokeWidth={2}
-                  label={{ value: "⚠ Anomalie", fill: "#f43f5e", fontSize: 10, position: "top" }} />
-              ))}
-              <Area type="monotone" dataKey="inbound" name="Inbound" stroke="#6366f1" strokeWidth={2.5} fill="url(#colorIn)" dot={false} activeDot={{ r: 5, fill: "#6366f1" }} />
-              <Area type="monotone" dataKey="outbound" name="Outbound" stroke="#06b6d4" strokeWidth={2.5} fill="url(#colorOut)" dot={false} activeDot={{ r: 5, fill: "#06b6d4" }} />
-            </AreaChart>
-          ) : (
-            <LineChart data={data} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
-              <XAxis dataKey="time" tick={{ fill: "#6b7280", fontSize: 11 }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fill: "#6b7280", fontSize: 11 }} axisLine={false} tickLine={false} unit={` ${unit}`} />
-              <Tooltip content={<CustomTooltip />} />
-              <Legend formatter={(v) => <span style={{ color: "#9ca3af", fontSize: "12px" }}>{v}</span>} />
-              {period === "24h" && anomalyPoints.map(t => (
-                <ReferenceLine key={t} x={t} stroke="#f43f5e" strokeDasharray="4 2" strokeWidth={2} />
-              ))}
-              <Line type="monotone" dataKey="inbound" name="Inbound" stroke="#6366f1" strokeWidth={2.5} dot={false} activeDot={{ r: 5 }} />
-              <Line type="monotone" dataKey="outbound" name="Outbound" stroke="#06b6d4" strokeWidth={2.5} dot={false} activeDot={{ r: 5 }} />
-            </LineChart>
-          )}
+        <ResponsiveContainer width="100%" height={260}>
+          <AreaChart data={chartData} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
+            <defs>
+              <linearGradient id="gradReal" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%"  stopColor="#6366f1" stopOpacity={0.3} />
+                <stop offset="95%" stopColor="#6366f1" stopOpacity={0} />
+              </linearGradient>
+              <linearGradient id="gradPred" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="5%"  stopColor={ORANGE} stopOpacity={0.2} />
+                <stop offset="95%" stopColor={ORANGE} stopOpacity={0} />
+              </linearGradient>
+            </defs>
+            <CartesianGrid strokeDasharray="3 3" stroke="#1a1a1a" vertical={false} />
+            <XAxis dataKey="hour" tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} />
+            <YAxis tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} unit=" M" />
+            <Tooltip
+              contentStyle={{ background: "#111", border: "1px solid #2a2a2a", borderRadius: "8px", color: "#f5f5f5", fontSize: "11px" }}
+              formatter={(v: any) => [`${v} Mbps`]}
+            />
+            <ReferenceLine y={chartData[0]?.p90} stroke="#06b6d4" strokeDasharray="4 2" strokeWidth={1.5}
+              label={{ value: `P90 ${chartData[0]?.p90}M`, fill: "#06b6d4", fontSize: 9, position: "right" }} />
+            <Area type="monotone" dataKey="réel"   stroke="#6366f1" strokeWidth={2} fill="url(#gradReal)" dot={false} />
+            <Area type="monotone" dataKey="prédit" stroke={ORANGE}  strokeWidth={1.5} fill="url(#gradPred)" strokeDasharray="5 3" dot={false} />
+          </AreaChart>
         </ResponsiveContainer>
 
-        {period === "24h" && (
-          <div className="mt-3 flex items-center gap-2 text-xs text-red-400 bg-red-950/30 border border-red-800/40 rounded-lg px-3 py-2">
-            <span className="text-red-500">⚠</span>
-            <span>2 pics anormaux détectés à <strong>10:30</strong> et <strong>16:45</strong> — augmentation &gt; 100% de la moyenne</span>
-          </div>
-        )}
+        {/* Distribution hours */}
+        <div className="mt-3 grid grid-cols-5 gap-2 pt-3" style={{ borderTop: "1px solid #1a1a1a" }}>
+          {[
+            { label: "Normal",    h: report.h_normal,    color: "#22c55e" },
+            { label: "Légère",    h: report.h_legere,    color: "#84cc16" },
+            { label: "Attention", h: report.h_attention, color: "#f97316" },
+            { label: "Alerte",    h: report.h_alerte,    color: "#ef4444" },
+            { label: "Critique",  h: report.h_critique,  color: "#dc2626" },
+          ].map(({ label, h, color }) => (
+            <div key={label} className="text-center">
+              <p className="font-bold text-base" style={{ color }}>{h}h</p>
+              <p className="text-xs mt-0.5" style={{ color: "#444" }}>{label}</p>
+            </div>
+          ))}
+        </div>
       </div>
 
-      {/* Bandwidth per interface */}
-      <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5">
-        <div className="mb-5">
-          <h3 className="text-white font-semibold text-base">Utilisation Bande Passante par Interface</h3>
-          <p className="text-gray-500 text-xs mt-0.5">Top 6 interfaces — moyenne heure de pointe</p>
-        </div>
-        <ResponsiveContainer width="100%" height={220}>
-          <BarChart
-            data={[
-              { interface: "Gi0/1", utilisation: 85, seuil: 80 },
-              { interface: "Gi0/2", utilisation: 78, seuil: 80 },
-              { interface: "Te0/1", utilisation: 62, seuil: 80 },
-              { interface: "Gi1/0", utilisation: 55, seuil: 80 },
-              { interface: "Fa0/3", utilisation: 44, seuil: 80 },
-              { interface: "Gi0/4", utilisation: 38, seuil: 80 },
-            ]}
-            margin={{ top: 5, right: 10, left: -10, bottom: 5 }}
-          >
-            <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
-            <XAxis dataKey="interface" tick={{ fill: "#6b7280", fontSize: 11 }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fill: "#6b7280", fontSize: 11 }} axisLine={false} tickLine={false} unit="%" />
+      {/* Max utilization per link */}
+      <div className="rounded-2xl p-4" style={{ background: "#141414", border: "1px solid #1f1f1f" }}>
+        <p className="text-xs font-semibold mb-3" style={{ color: "#888" }}>Pic utilisation bande passante — toutes liaisons</p>
+        <ResponsiveContainer width="100%" height={160}>
+          <BarChart data={perLinkMax} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="#1a1a1a" vertical={false} />
+            <XAxis dataKey="link" tick={{ fill: "#555", fontSize: 9 }} axisLine={false} tickLine={false} />
+            <YAxis tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} unit="%" domain={[0, 100]} />
             <Tooltip
-              contentStyle={{ background: "#111827", border: "1px solid #374151", borderRadius: "8px", color: "#f9fafb", fontSize: "12px" }}
-              formatter={(v: any) => [`${v}%`]}
+              contentStyle={{ background: "#111", border: "1px solid #2a2a2a", borderRadius: "8px", color: "#f5f5f5", fontSize: "11px" }}
+              formatter={(v: any) => [`${v}%`, "Pic P90"]}
             />
-            <ReferenceLine y={80} stroke="#f43f5e" strokeDasharray="4 2" label={{ value: "Seuil 80%", fill: "#f43f5e", fontSize: 10, position: "right" }} />
-            <Bar dataKey="utilisation" name="Utilisation" radius={[6, 6, 0, 0]}
-              fill="#6366f1"
-              label={{ position: "top", fill: "#9ca3af", fontSize: 10, formatter: (v: any) => `${v}%` }}
-            />
+            <ReferenceLine y={85} stroke="#ef4444" strokeDasharray="4 2"
+              label={{ value: "Seuil alerte 85%", fill: "#ef4444", fontSize: 9, position: "right" }} />
+            <Bar dataKey="pct" radius={[4, 4, 0, 0]}
+              label={{ position: "top", fill: "#555", fontSize: 9, formatter: (v: any) => `${v}%` }}>
+              {perLinkMax.map((e, i) => <Cell key={i} fill={e.color} />)}
+            </Bar>
           </BarChart>
         </ResponsiveContainer>
+        <div className="mt-2 flex items-center gap-2 text-xs" style={{ color: "#444" }}>
+          <span>Max réel: <strong style={{ color: "#ccc" }}>{Math.round(maxReal)} Mbps</strong></span>
+          <span style={{ color: "#222" }}>·</span>
+          <span>Moy. prédit: <strong style={{ color: "#ccc" }}>{avgPred} Mbps</strong></span>
+          <span style={{ color: "#222" }}>·</span>
+          <span>Résolution: <strong style={{ color: "#ccc" }}>1h</strong></span>
+        </div>
       </div>
     </div>
   );

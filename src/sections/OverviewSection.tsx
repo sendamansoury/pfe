@@ -1,230 +1,203 @@
+import { Activity, AlertTriangle, Database, Network, TrendingUp, Cpu } from "lucide-react";
+import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
 import {
-  Network,
-  AlertTriangle,
-  Database,
-  Wifi,
-  ShieldCheck,
-  Activity,
-  TrendingUp,
-} from "lucide-react";
-import StatCard from "../components/StatCard";
-import { networkStats, anomalyTypeData, realtimeAlerts } from "../data/mockData";
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend } from "recharts";
+  prophetAlertReport, lstmAnomaliesPerLink, autoencoderResults,
+  lstmForecastingInfo, LINK_STATUS,
+} from "../data/realData";
 
-const orange = "#FF6600";
+const ORANGE = "#FF6600";
+
+const totalAEAno = autoencoderResults.reduce((s, r) => s + r.anomalies, 0);
+const totalPts   = autoencoderResults.reduce((s, r) => s + r.total, 0);
+const alerteN    = prophetAlertReport.filter(r => r.statut === "ALERTE").length;
+const attentionN = prophetAlertReport.filter(r => r.statut === "ATTENTION").length;
+
+const statusDist = [
+  { name: "ALERTE",    value: alerteN,    color: "#ef4444" },
+  { name: "ATTENTION", value: attentionN, color: "#f97316" },
+  { name: "NORMAL",    value: prophetAlertReport.length - alerteN - attentionN, color: "#22c55e" },
+];
 
 export default function OverviewSection() {
   return (
-    <div className="space-y-6">
-      {/* Orange Tunisie banner */}
-      <div className="rounded-2xl px-5 py-4 flex items-center gap-4"
-        style={{ background: "linear-gradient(135deg, rgba(255,102,0,0.12) 0%, rgba(255,140,0,0.06) 100%)", border: "1px solid rgba(255,102,0,0.25)" }}>
-        <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-          style={{ background: "linear-gradient(135deg, #FF6600, #FF8C00)", boxShadow: "0 4px 12px rgba(255,102,0,0.4)" }}>
-          <span className="text-white font-black text-sm">OT</span>
+    <div className="space-y-4">
+
+      {/* Banner */}
+      <div className="rounded-2xl px-5 py-3 flex items-center gap-4"
+        style={{ background: "linear-gradient(135deg,rgba(255,102,0,0.10),rgba(255,140,0,0.04))", border: "1px solid rgba(255,102,0,0.2)" }}>
+        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
+          style={{ background: "linear-gradient(135deg,#FF6600,#FF8C00)", boxShadow: "0 4px 12px rgba(255,102,0,0.35)" }}>
+          <span className="text-white font-black text-xs">OT</span>
         </div>
-        <div className="flex-1">
-          <p className="font-bold text-sm" style={{ color: "#FF8C00" }}>
-            Orange Tunisie — Network Operations Center (NOC)
-          </p>
-          <p className="text-xs mt-0.5" style={{ color: "#666" }}>
-            Système de Détection d'Anomalies &amp; Prédiction de Congestion Réseau — PFE 2025
+        <div className="flex-1 min-w-0">
+          <p className="font-bold text-sm" style={{ color: "#FF8C00" }}>Orange Tunisie — Network Operations Center</p>
+          <p className="text-xs mt-0.5" style={{ color: "#555" }}>
+            Réseau Backhaul/Backbone · 3 nœuds · 6 liaisons GAB · Période {lstmForecastingInfo.period}
           </p>
         </div>
-        <div className="flex items-center gap-2 hidden md:flex">
+        <div className="hidden md:flex items-center gap-2 flex-shrink-0">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span className="text-xs font-semibold text-emerald-400">Système Opérationnel</span>
+          <span className="text-xs font-semibold text-emerald-400">Surveillance active</span>
         </div>
       </div>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-        <StatCard
-          title="Interfaces Surveillées"
-          value={networkStats.totalInterfaces}
-          subtitle="Actives sur 128 configurées"
-          icon={Network}
-          color="#FF6600"
-          bgColor="rgba(255,102,0,0.1)"
-          trend={{ value: 3.2, label: "vs semaine dernière", positive: true }}
-        />
-        <StatCard
-          title="Anomalies Détectées"
-          value={networkStats.anomaliesDetected}
-          subtitle="2 critiques, 1 en investigation"
-          icon={AlertTriangle}
-          color="#f43f5e"
-          bgColor="rgba(244,63,94,0.1)"
-          trend={{ value: -28, label: "vs hier", positive: false }}
-          highlight
-          pulse
-        />
-        <StatCard
-          title="Trafic Total (24h)"
-          value={networkStats.totalTraffic}
-          subtitle="Inbound + Outbound cumulé"
-          icon={Database}
-          color="#06b6d4"
-          bgColor="rgba(6,182,212,0.1)"
-          trend={{ value: 12.5, label: "vs hier", positive: true }}
-        />
-        <StatCard
-          title="Disponibilité Réseau"
-          value={`${networkStats.availability}%`}
-          subtitle="SLA cible: 99.9%"
-          icon={Wifi}
-          color="#22c55e"
-          bgColor="rgba(34,197,94,0.1)"
-          trend={{ value: -0.3, label: "vs semaine dernière", positive: false }}
-        />
-        <StatCard
-          title="Équipements Actifs"
-          value={`${networkStats.monitoredDevices}/30`}
-          subtitle="2 en anomalie, 1 warning"
-          icon={ShieldCheck}
-          color="#8b5cf6"
-          bgColor="rgba(139,92,246,0.1)"
-        />
-        <StatCard
-          title="Prédiction Congestion"
-          value="14h–16h"
-          subtitle="Gi0/1 — risque 87%"
-          icon={TrendingUp}
-          color={orange}
-          bgColor="rgba(255,102,0,0.1)"
-          pulse
-        />
+      {/* KPIs */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+        {[
+          { label: "Nœuds réseau",       value: "3",                    sub: "GAB_0012 · 0016 · 0027", icon: Network,      color: ORANGE },
+          { label: "Liaisons actives",    value: "6",                    sub: "Bidirectionnelles",       icon: Activity,     color: "#6366f1" },
+          { label: "Points collectés",    value: totalPts.toLocaleString(), sub: "Mesures 5min (12 jours)", icon: Database,  color: "#06b6d4" },
+          { label: "Anomalies Autoenc.",  value: String(totalAEAno),     sub: `${(totalAEAno/totalPts*100).toFixed(2)}% du total`, icon: AlertTriangle, color: "#ef4444" },
+          { label: "Liaisons ALERTE",     value: String(alerteN),        sub: "Congestion Prophet",       icon: TrendingUp,   color: "#ef4444" },
+          { label: "Paramètres LSTM",     value: "54 768",               sub: "Seq2Seq · Horizon 24h",    icon: Cpu,         color: "#8b5cf6" },
+        ].map(({ label, value, sub, icon: Icon, color }) => (
+          <div key={label} className="rounded-xl p-3" style={{ background: "#141414", border: "1px solid #1f1f1f" }}>
+            <div className="flex items-center gap-2 mb-2">
+              <Icon size={13} style={{ color }} />
+              <p className="text-xs" style={{ color: "#444" }}>{label}</p>
+            </div>
+            <p className="font-bold text-xl leading-none" style={{ color }}>{value}</p>
+            <p className="text-xs mt-1 truncate" style={{ color: "#333" }}>{sub}</p>
+          </div>
+        ))}
       </div>
 
-      {/* Bottom Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Anomaly Type Distribution */}
-        <div className="rounded-2xl p-5" style={{ background: "#1a1a1a", border: "1px solid #2a2a2a" }}>
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="font-semibold text-base" style={{ color: "#f5f5f5" }}>Distribution des Anomalies</h3>
-              <p className="text-xs mt-0.5" style={{ color: "#555" }}>Par type — 30 derniers jours</p>
-            </div>
-            <span className="text-xs px-2.5 py-1 rounded-full font-medium"
-              style={{ background: "rgba(255,102,0,0.1)", color: orange, border: "1px solid rgba(255,102,0,0.25)" }}>
-              Total: 68
-            </span>
-          </div>
-          <ResponsiveContainer width="100%" height={220}>
+      {/* Middle: alert status + per-link table */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+
+        {/* Pie statut Prophet */}
+        <div className="rounded-2xl p-4" style={{ background: "#141414", border: "1px solid #1f1f1f" }}>
+          <p className="text-xs font-semibold mb-1" style={{ color: "#888" }}>Statut Congestion — Prophet</p>
+          <p className="text-xs mb-3" style={{ color: "#444" }}>6 liaisons · prévisions 24h</p>
+          <ResponsiveContainer width="100%" height={130}>
             <PieChart>
-              <Pie
-                data={anomalyTypeData}
-                cx="50%"
-                cy="50%"
-                innerRadius={55}
-                outerRadius={85}
-                paddingAngle={3}
-                dataKey="value"
-              >
-                {anomalyTypeData.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.color} stroke="transparent" />
-                ))}
+              <Pie data={statusDist} cx="50%" cy="50%" innerRadius={40} outerRadius={60}
+                paddingAngle={4} dataKey="value">
+                {statusDist.map((e, i) => <Cell key={i} fill={e.color} stroke="transparent" />)}
               </Pie>
-              <Tooltip
-                contentStyle={{ background: "#1a1a1a", border: "1px solid #333", borderRadius: "8px", color: "#f5f5f5", fontSize: "12px" }}
-                formatter={(value) => [`${value} cas`, ""]}
-              />
-              <Legend
-                formatter={(value) => <span style={{ color: "#888", fontSize: "12px" }}>{value}</span>}
-                iconType="circle"
-                iconSize={8}
-              />
+              <Tooltip contentStyle={{ background: "#111", border: "1px solid #2a2a2a", borderRadius: "8px", color: "#f5f5f5", fontSize: "11px" }} />
             </PieChart>
           </ResponsiveContainer>
+          <div className="flex justify-around mt-1">
+            {statusDist.map(s => (
+              <div key={s.name} className="text-center">
+                <p className="font-bold text-lg" style={{ color: s.color }}>{s.value}</p>
+                <p className="text-xs" style={{ color: "#444" }}>{s.name}</p>
+              </div>
+            ))}
+          </div>
         </div>
 
-        {/* Active Alerts Panel */}
-        <div className="rounded-2xl p-5" style={{ background: "#1a1a1a", border: "1px solid #2a2a2a" }}>
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h3 className="font-semibold text-base" style={{ color: "#f5f5f5" }}>Alertes en Temps Réel</h3>
-              <p className="text-xs mt-0.5" style={{ color: "#555" }}>Nécessitant une attention immédiate</p>
-            </div>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
-              <span className="text-red-400 text-xs font-medium">Live</span>
-            </span>
+        {/* Per-link status table */}
+        <div className="lg:col-span-2 rounded-2xl p-4" style={{ background: "#141414", border: "1px solid #1f1f1f" }}>
+          <p className="text-xs font-semibold mb-3" style={{ color: "#888" }}>État des liaisons — Vue consolidée</p>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr style={{ borderBottom: "1px solid #1f1f1f" }}>
+                  {["Liaison", "Statut Prophet", "Max P90", "Heure pic", "AE Anomalies", "Taux AE"].map(h => (
+                    <th key={h} className="text-left pb-2 pr-4 text-xs font-semibold uppercase tracking-wide"
+                      style={{ color: "#444" }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {prophetAlertReport.map((r) => {
+                  const ae = autoencoderResults.find(a => a.link === r.liaison);
+                  const st = LINK_STATUS[r.liaison];
+                  return (
+                    <tr key={r.liaison} style={{ borderBottom: "1px solid #111" }}>
+                      <td className="py-2 pr-4">
+                        <span className="text-xs font-mono font-bold" style={{ color: "#ccc" }}>{r.liaison}</span>
+                      </td>
+                      <td className="py-2 pr-4">
+                        <span className="text-xs font-bold px-2 py-0.5 rounded"
+                          style={{ background: `${st.color}15`, color: st.color }}>{r.statut}</span>
+                      </td>
+                      <td className="py-2 pr-4">
+                        <span className="text-xs font-bold font-mono" style={{ color: st.color }}>{r.max_pct}%</span>
+                      </td>
+                      <td className="py-2 pr-4">
+                        <span className="text-xs font-mono" style={{ color: "#666" }}>{r.heure_max}</span>
+                      </td>
+                      <td className="py-2 pr-4">
+                        <span className="text-xs font-mono" style={{ color: "#06b6d4" }}>
+                          {ae?.anomalies}/{ae?.total}
+                        </span>
+                      </td>
+                      <td className="py-2">
+                        <span className="text-xs font-bold" style={{ color: "#06b6d4" }}>{ae?.rate}%</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-          <div className="space-y-3">
-            {realtimeAlerts.map((alert) => (
-              <div
-                key={alert.id}
-                className="rounded-xl border p-3.5 flex items-start gap-3"
-                style={{
-                  background: alert.severity === "critical" ? "rgba(255,102,0,0.07)" : "rgba(251,191,36,0.07)",
-                  border: `1px solid ${alert.severity === "critical" ? "rgba(255,102,0,0.3)" : "rgba(251,191,36,0.3)"}`,
-                }}
-              >
-                <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5"
-                  style={{ background: alert.severity === "critical" ? "rgba(255,102,0,0.15)" : "rgba(251,191,36,0.15)" }}>
-                  <AlertTriangle size={14} style={{ color: alert.severity === "critical" ? orange : "#FBBF24" }} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium leading-snug"
-                    style={{ color: alert.severity === "critical" ? "#FFB380" : "#FDE68A" }}>
-                    {alert.message}
-                  </p>
-                  <div className="flex items-center gap-2 mt-1">
-                    <span className="text-xs" style={{ color: "#555" }}>{alert.time}</span>
-                    <span className="text-xs px-2 py-0.5 rounded-full font-medium"
-                      style={{
-                        background: alert.severity === "critical" ? "rgba(255,102,0,0.15)" : "rgba(251,191,36,0.15)",
-                        color: alert.severity === "critical" ? orange : "#FBBF24",
-                      }}>
-                      {alert.severity === "critical" ? "Critique" : "Élevé"}
-                    </span>
-                    <span className="text-xs font-medium" style={{ color: "#444" }}>Orange Tunisie NOC</span>
+        </div>
+      </div>
+
+      {/* Bottom: LSTM per-link anomaly rates + models status */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+
+        {/* LSTM anomaly rate per link */}
+        <div className="rounded-2xl p-4" style={{ background: "#141414", border: "1px solid #1f1f1f" }}>
+          <p className="text-xs font-semibold mb-3" style={{ color: "#888" }}>Taux anomalies LSTM Autoencoder par liaison</p>
+          <div className="space-y-2">
+            {lstmAnomaliesPerLink.map(r => {
+              const maxRate = 8;
+              return (
+                <div key={r.link} className="flex items-center gap-3">
+                  <span className="text-xs font-mono flex-shrink-0 w-40" style={{ color: "#666" }}>{r.link}</span>
+                  <div className="flex-1 h-4 rounded-full overflow-hidden" style={{ background: "#111" }}>
+                    <div className="h-full rounded-full flex items-center justify-end pr-2"
+                      style={{ width: `${(r.rate / maxRate) * 100}%`, background: "linear-gradient(90deg,#6366f188,#6366f1)" }}>
+                      <span className="text-white font-bold" style={{ fontSize: "8px" }}>{r.rate}%</span>
+                    </div>
                   </div>
+                  <span className="text-xs font-mono w-16 text-right" style={{ color: "#555" }}>
+                    {r.n_anomalies}/{r.n_test}
+                  </span>
                 </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Models status */}
+        <div className="rounded-2xl p-4" style={{ background: "#141414", border: "1px solid #1f1f1f" }}>
+          <p className="text-xs font-semibold mb-3" style={{ color: "#888" }}>État des modèles ML</p>
+          <div className="space-y-2">
+            {[
+              { name: "Autoencoder MSE",      color: "#06b6d4", detail: `Seuil p95 · ${totalAEAno} anomalies / ${totalPts.toLocaleString()} pts`,   status: "Actif" },
+              { name: "LSTM Forecasting",     color: "#8b5cf6", detail: `54 768 params · SEQ 72h → 24h · 14 features`,                              status: "Actif" },
+              { name: "Prophet Congestion",   color: ORANGE,    detail: `MAE moy. 4.2 Mbps · MAPE 18.1% · 6 liaisons`,                             status: "Actif" },
+            ].map(({ name, color, detail, status }) => (
+              <div key={name} className="flex items-center gap-3 rounded-xl p-3" style={{ background: "#111" }}>
+                <span className="w-2 h-2 rounded-full flex-shrink-0 animate-pulse" style={{ background: "#22c55e" }} />
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-bold" style={{ color }}>{name}</p>
+                  <p className="text-xs mt-0.5 truncate" style={{ color: "#444" }}>{detail}</p>
+                </div>
+                <span className="text-xs font-semibold text-emerald-400 flex-shrink-0">{status}</span>
               </div>
             ))}
           </div>
 
-          {/* System Status */}
-          <div className="mt-4 pt-4" style={{ borderTop: "1px solid #222" }}>
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { label: "Isolation Forest", status: "Actif" },
-                { label: "LSTM Autoencoder", status: "Actif" },
-                { label: "Collecteur SNMP", status: "Running" },
-              ].map((item) => (
-                <div key={item.label} className="rounded-lg p-2.5 text-center" style={{ background: "#111" }}>
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block mb-1" />
-                  <p className="text-xs leading-tight" style={{ color: "#666" }}>{item.label}</p>
-                  <p className="text-xs font-medium text-emerald-400">{item.status}</p>
-                </div>
-              ))}
-            </div>
+          {/* Data info */}
+          <div className="mt-3 pt-3 grid grid-cols-2 gap-2" style={{ borderTop: "1px solid #1a1a1a" }}>
+            {[
+              { label: "Période données",  value: "2026-03-19 → 31" },
+              { label: "Résolution raw",   value: "5 min (→ 1h)" },
+              { label: "Nb liaisons",      value: "6 bidirectionnelles" },
+              { label: "Nœuds",            value: "Gabès · Sfax · Médenine" },
+            ].map(({ label, value }) => (
+              <div key={label} className="rounded-lg p-2" style={{ background: "#0d0d0d" }}>
+                <p className="text-xs" style={{ color: "#333" }}>{label}</p>
+                <p className="text-xs font-semibold mt-0.5" style={{ color: "#666" }}>{value}</p>
+              </div>
+            ))}
           </div>
-        </div>
-      </div>
-
-      {/* KPI Row */}
-      <div className="rounded-2xl p-5" style={{ background: "#1a1a1a", border: "1px solid #2a2a2a" }}>
-        <div className="flex items-center gap-3 mb-4">
-          <Activity size={16} style={{ color: orange }} />
-          <h3 className="font-semibold text-sm" style={{ color: "#f5f5f5" }}>
-            Indicateurs Clés de Performance — Orange Tunisie Réseau
-          </h3>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          {[
-            { label: "Taux de Détection", value: "95%", sub: "Isolation Forest", color: orange },
-            { label: "Faux Positifs", value: "4.8%", sub: "Seuil max: 10%", color: "#22c55e" },
-            { label: "Temps de Réponse", value: "< 2 min", sub: "Alerte → Notification", color: "#8b5cf6" },
-            { label: "Interfaces OK", value: "115/120", sub: "5 en surveillance renforcée", color: "#06b6d4" },
-          ].map(({ label, value, sub, color }) => (
-            <div key={label} className="rounded-xl p-3" style={{ background: "#111" }}>
-              <p className="text-xs mb-1" style={{ color: "#555" }}>{label}</p>
-              <p className="font-bold text-xl" style={{ color }}>{value}</p>
-              <p className="text-xs mt-0.5" style={{ color: "#444" }}>{sub}</p>
-            </div>
-          ))}
         </div>
       </div>
     </div>
