@@ -1,6 +1,6 @@
 import {
-  LayoutDashboard, Activity, AlertTriangle, Brain,
-  Settings, ChevronRight, TrendingUp, Map, Sliders,
+  LayoutDashboard, Activity, Brain,
+  Settings, ChevronRight, TrendingUp, Sliders,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -12,10 +12,8 @@ const navGroups = [
   {
     label: "Surveillance",
     items: [
-      { id: "overview",  label: "Vue Générale",        icon: LayoutDashboard },
-      { id: "topology",  label: "Topologie Réseau",    icon: Map, badge: "NEW" },
-      { id: "traffic",   label: "Trafic Réseau",       icon: Activity },
-      { id: "anomalies", label: "Anomalies LSTM",      icon: AlertTriangle, alert: true },
+      { id: "overview",  label: "Vue Globale et Topologie", icon: LayoutDashboard },
+      { id: "traffic",   label: "Analyse Réseaux",     icon: Activity },
     ],
   },
   {

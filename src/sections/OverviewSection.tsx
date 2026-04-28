@@ -308,7 +308,7 @@ export default function OverviewSection() {
           <table className="w-full">
             <thead>
               <tr style={{ borderBottom: "1px solid #1f1f1f" }}>
-                {["Interface", "Routeur A", "Routeur B", "Trafic", "Latence", "Packet Loss", "Actif"].map((h) => (
+                {["Interface", "Routeur A", "Routeur B", "Actif"].map((h) => (
                   <th key={h} className="text-left pb-2 pr-4 text-xs font-semibold uppercase tracking-wide" style={{ color: "#444" }}>{h}</th>
                 ))}
               </tr>
@@ -319,9 +319,6 @@ export default function OverviewSection() {
                   <td className="py-2 pr-4"><span className="text-xs font-mono font-bold" style={{ color: "#ccc" }}>{row.interface}</span></td>
                   <td className="py-2 pr-4"><span className="text-xs" style={{ color: "#666" }}>{row.from}</span></td>
                   <td className="py-2 pr-4"><span className="text-xs" style={{ color: "#666" }}>{row.to}</span></td>
-                  <td className="py-2 pr-4"><span className="text-xs font-mono" style={{ color: "#06b6d4" }}>{row.trafficMbps} Mbps</span></td>
-                  <td className="py-2 pr-4"><span className="text-xs font-mono" style={{ color: "#a78bfa" }}>{row.latencyMs} ms</span></td>
-                  <td className="py-2 pr-4"><span className="text-xs font-mono" style={{ color: "#f59e0b" }}>{row.packetLossPct}%</span></td>
                   <td className="py-2">
                     <span className="text-xs font-bold px-2 py-0.5 rounded" style={{ background: row.active ? "#22c55e22" : "#ef444422", color: row.active ? "#22c55e" : "#ef4444" }}>
                       {row.active ? "Active" : "Non active"}

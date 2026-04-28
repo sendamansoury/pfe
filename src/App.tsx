@@ -3,17 +3,13 @@ import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 import OverviewSection from "./sections/OverviewSection";
 import TrafficSection from "./sections/TrafficSection";
-import AnomaliesSection from "./sections/AnomaliesSection";
 import PredictionSection from "./sections/PredictionSection";
 import MLModelsSection from "./sections/MLModelsSection";
-import TopologySection from "./sections/TopologySection";
 import ParametersSection from "./sections/ParametersSection";
 
 const sectionMeta: Record<string, { title: string; subtitle: string }> = {
-  overview:   { title: "Vue Générale du Réseau",        subtitle: "Tableau de bord — Détection d'Anomalies & Prédiction de Congestion | Orange Tunisie" },
-  topology:   { title: "Topologie Réseau Tunisie",      subtitle: "Carte des liaisons GAB_0012 · GAB_0016 · GAB_0027 — Gabès · Sfax · Médenine" },
-  traffic:    { title: "Trafic Réseau",                 subtitle: "Analyse du trafic entrant et sortant — Évolution temporelle | Orange Tunisie" },
-  anomalies:  { title: "Détection des Anomalies",       subtitle: "Anomalies LSTM Autoencoder par liaison réseau | Orange Tunisie" },
+  overview:   { title: "Vue Globale et Topologie", subtitle: "Vue consolidée de la topologie et des interfaces réseau | Orange Tunisie" },
+  traffic:    { title: "Analyse Réseaux",            subtitle: "Visualisation brute par interface: trafic, multicast et disponibilité | Orange Tunisie" },
   prediction: { title: "Prédiction de Congestion",      subtitle: "Prévisions Prophet 24h — Valeurs réelles vs prédites — Tableau & graphiques | Orange Tunisie" },
   "ml-models":{ title: "Modèles de Machine Learning",   subtitle: "Performance — Isolation Forest & LSTM Autoencoder | Orange Tunisie" },
   parameters: { title: "Paramètres des Modèles",        subtitle: "Configuration LSTM Autoencoder · Isolation Forest · Prophet | Orange Tunisie" },
@@ -27,9 +23,7 @@ export default function App() {
   const renderSection = () => {
     switch (activeSection) {
       case "overview":   return <OverviewSection />;
-      case "topology":   return <TopologySection />;
       case "traffic":    return <TrafficSection />;
-      case "anomalies":  return <AnomaliesSection />;
       case "prediction": return <PredictionSection />;
       case "ml-models":  return <MLModelsSection />;
       case "parameters": return <ParametersSection />;
