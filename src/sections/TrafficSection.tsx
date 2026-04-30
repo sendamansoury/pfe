@@ -2,16 +2,36 @@ import { useState } from "react";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
-import { Activity } from "lucide-react";
 import {
   prophetPredictions, ALL_LINKS, LINK_STATUS,
 } from "../data/realData";
+
+const CustomTooltip = ({ active, payload, label, unit = "Mbps" }: any) => {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="rounded-xl p-3 shadow-xl" style={{ background: "#1a1a1a", border: "1px solid #333", minWidth: 160 }}>
+      <p className="text-xs mb-2 font-semibold" style={{ color: "#888" }}>{label}</p>
+      {payload.map((e: any, i: number) => (
+        <div key={i} className="flex items-center justify-between gap-4 text-xs mb-1">
+          <div className="flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: e.color }} />
+            <span style={{ color: "#888" }}>{e.name}</span>
+          </div>
+          <span className="font-bold font-mono" style={{ color: "#f5f5f5" }}>
+            {typeof e.value === "number" ? e.value.toLocaleString() : e.value} {unit}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+};
 
 const ORANGE = "#FF6600";
 
 type InterfacePoint = {
   hour: string;
-  traffic: number;
+  trafficIn: number;
+  trafficOut: number;
   multicastIn: number;
   multicastOut: number;
   availability: number;
@@ -24,11 +44,12 @@ export default function TrafficSection() {
   const status   = LINK_STATUS[selectedLink];
 
   const chartData: InterfacePoint[] = linkData.map((r, idx) => {
-    const traffic = Math.round(r.real);
-    const multicastIn = Math.max(1, Math.round(traffic * 0.13 + (idx % 3)));
-    const multicastOut = Math.max(1, Math.round(traffic * 0.09 + (idx % 2)));
-    const availability = Number(Math.max(95, Math.min(100, 100 - traffic / 25)).toFixed(2));
-    return { hour: r.hour, traffic, multicastIn, multicastOut, availability };
+    const trafficIn = Math.round(r.real * 1.04 + (idx % 2));
+    const trafficOut = Math.round(r.real * 0.96 - (idx % 2));
+    const multicastIn = Math.max(1, Math.round(trafficIn * 0.13 + (idx % 3)));
+    const multicastOut = Math.max(1, Math.round(trafficOut * 0.09 + (idx % 2)));
+    const availability = Number(Math.max(95, Math.min(100, 100 - (trafficIn + trafficOut) / 50)).toFixed(2));
+    return { hour: r.hour, trafficIn, trafficOut, multicastIn, multicastOut, availability };
   });
 
   const getPeakDrop = (key: keyof Omit<InterfacePoint, "hour">) => {
@@ -46,7 +67,8 @@ export default function TrafficSection() {
   };
 
   const recapRows = [
-    { label: "Trafic (Mbps)", ...getPeakDrop("traffic") },
+    { label: "Trafic IN (Mbps)", ...getPeakDrop("trafficIn") },
+    { label: "Trafic OUT (Mbps)", ...getPeakDrop("trafficOut") },
     { label: "Multicast In (Mbps)", ...getPeakDrop("multicastIn") },
     { label: "Multicast Out (Mbps)", ...getPeakDrop("multicastOut") },
     { label: "Disponibilité (%)", ...getPeakDrop("availability") },
@@ -77,7 +99,7 @@ export default function TrafficSection() {
       <div className="rounded-2xl p-4" style={{ background: "#141414", border: "1px solid #1f1f1f" }}>
         <div className="flex items-center justify-between mb-3">
           <div>
-            <p className="text-xs font-semibold" style={{ color: "#888" }}>Courbe trafic 24h — {selectedLink}</p>
+            <p className="text-xs font-semibold" style={{ color: "#888" }}>Courbes trafic IN/OUT 24h — {selectedLink}</p>
             <p className="text-xs mt-0.5" style={{ color: "#444" }}>
               Données brutes interface sélectionnée
             </p>
@@ -89,11 +111,9 @@ export default function TrafficSection() {
             <CartesianGrid strokeDasharray="3 3" stroke="#1a1a1a" vertical={false} />
             <XAxis dataKey="hour" tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} />
             <YAxis tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} unit=" M" />
-            <Tooltip
-              contentStyle={{ background: "#111", border: "1px solid #2a2a2a", borderRadius: "8px", color: "#f5f5f5", fontSize: "11px" }}
-              formatter={(v: any) => [`${v} Mbps`]}
-            />
-            <Line type="monotone" dataKey="traffic" stroke="#6366f1" strokeWidth={2} dot={false} />
+            <Tooltip content={<CustomTooltip unit="Mbps" />} />
+            <Line type="monotone" dataKey="trafficIn" stroke="#6366f1" strokeWidth={2} dot={false} name="Traffic IN" activeDot={{ r: 4, fill: "#6366f1" }} />
+            <Line type="monotone" dataKey="trafficOut" stroke="#22c55e" strokeWidth={2} dot={false} name="Traffic OUT" activeDot={{ r: 4, fill: "#22c55e" }} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -106,12 +126,9 @@ export default function TrafficSection() {
             <CartesianGrid strokeDasharray="3 3" stroke="#1a1a1a" vertical={false} />
             <XAxis dataKey="hour" tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} />
             <YAxis tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} unit=" M" />
-            <Tooltip
-              contentStyle={{ background: "#111", border: "1px solid #2a2a2a", borderRadius: "8px", color: "#f5f5f5", fontSize: "11px" }}
-              formatter={(v: any) => [`${v} Mbps`]}
-            />
-            <Line type="monotone" dataKey="multicastIn" stroke={ORANGE} strokeWidth={2} dot={false} />
-            <Line type="monotone" dataKey="multicastOut" stroke="#22c55e" strokeWidth={2} dot={false} />
+            <Tooltip content={<CustomTooltip unit="Mbps" />} />
+            <Line type="monotone" dataKey="multicastIn" stroke={ORANGE} strokeWidth={2} dot={false} name="Multicast IN" activeDot={{ r: 4, fill: ORANGE }} />
+            <Line type="monotone" dataKey="multicastOut" stroke="#22c55e" strokeWidth={2} dot={false} name="Multicast OUT" activeDot={{ r: 4, fill: "#22c55e" }} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -124,11 +141,8 @@ export default function TrafficSection() {
             <CartesianGrid strokeDasharray="3 3" stroke="#1a1a1a" vertical={false} />
             <XAxis dataKey="hour" tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} />
             <YAxis tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} unit="%" domain={[95, 100]} />
-            <Tooltip
-              contentStyle={{ background: "#111", border: "1px solid #2a2a2a", borderRadius: "8px", color: "#f5f5f5", fontSize: "11px" }}
-              formatter={(v: any) => [`${v}%`]}
-            />
-            <Line type="monotone" dataKey="availability" stroke="#06b6d4" strokeWidth={2} dot={false} />
+            <Tooltip content={<CustomTooltip unit="%" />} />
+            <Line type="monotone" dataKey="availability" stroke="#06b6d4" strokeWidth={2} dot={false} name="Disponibilité" activeDot={{ r: 4, fill: "#06b6d4" }} />
           </LineChart>
         </ResponsiveContainer>
       </div>

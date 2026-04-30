@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, Activity, Brain,
-  Settings, ChevronRight, TrendingUp, Sliders,
+  ChevronRight, TrendingUp, Sliders, Bell,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -12,16 +12,17 @@ const navGroups = [
   {
     label: "Surveillance",
     items: [
-      { id: "overview",  label: "Vue Globale et Topologie", icon: LayoutDashboard },
-      { id: "traffic",   label: "Analyse Réseaux",     icon: Activity },
+      { id: "overview",   label: "Vue Globale et Topologie Réseaux", icon: LayoutDashboard },
+      { id: "traffic",    label: "Analyse Réseaux",                  icon: Activity },
     ],
   },
   {
-    label: "Prédiction & Modèles",
+    label: "Détection & Prédiction",
     items: [
-      { id: "prediction", label: "Prédiction Congestion", icon: TrendingUp },
-      { id: "ml-models",  label: "Modèles ML",            icon: Brain },
-      { id: "parameters", label: "Paramètres Modèles",    icon: Sliders, badge: "NEW" },
+      { id: "ml-models",  label: "Détection ML",          icon: Brain },
+      { id: "prediction", label: "Prédiction Congestion",  icon: TrendingUp },
+      { id: "anomalies",  label: "Alertes",                icon: Bell },
+      { id: "parameters", label: "Paramètres Modèles",     icon: Sliders },
     ],
   },
 ];
@@ -74,7 +75,7 @@ export default function Sidebar({ activeSection, onSectionChange }: SidebarProps
               {group.label}
             </p>
             <div className="space-y-0.5">
-              {group.items.map(({ id, label, icon: Icon, badge, alert }) => {
+              {group.items.map(({ id, label, icon: Icon }) => {
                 const isActive = activeSection === id;
                 return (
                   <button key={id} onClick={() => onSectionChange(id)}
@@ -90,16 +91,6 @@ export default function Sidebar({ activeSection, onSectionChange }: SidebarProps
                     <Icon size={16} style={{ color: isActive ? "white" : "#555", flexShrink: 0 }} />
                     <span className="flex-1 text-left text-xs">{label}</span>
                     {isActive && <ChevronRight size={13} style={{ color: "#FFD0A0" }} />}
-                    {!isActive && badge && (
-                      <span className="text-white text-xs px-1.5 py-0.5 rounded-full font-bold"
-                        style={{ background: badge === "NEW" ? "#6366f1" : "#FF6600", fontSize: "9px" }}>
-                        {badge}
-                      </span>
-                    )}
-                    {!isActive && alert && (
-                      <span className="text-white text-xs px-1.5 py-0.5 rounded-full font-bold"
-                        style={{ background: "#ef4444", fontSize: "9px" }}>6</span>
-                    )}
                   </button>
                 );
               })}
@@ -110,13 +101,6 @@ export default function Sidebar({ activeSection, onSectionChange }: SidebarProps
 
       {/* Footer */}
       <div className="px-2 pb-3 pt-3" style={{ borderTop: "1px solid #1f1f1f" }}>
-        <button className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-medium transition-all mb-2"
-          style={{ color: "#555" }}
-          onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.background = "#1f1f1f"; (e.currentTarget as HTMLButtonElement).style.color = "#ccc"; }}
-          onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.background = "transparent"; (e.currentTarget as HTMLButtonElement).style.color = "#555"; }}>
-          <Settings size={15} style={{ color: "#444" }} />
-          <span>Paramètres système</span>
-        </button>
         <div className="flex items-center gap-3 px-3">
           <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0"
             style={{ background: "linear-gradient(135deg, #FF6600, #FF8C00)" }}>

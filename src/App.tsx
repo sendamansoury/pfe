@@ -3,16 +3,18 @@ import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 import OverviewSection from "./sections/OverviewSection";
 import TrafficSection from "./sections/TrafficSection";
-import PredictionSection from "./sections/PredictionSection";
 import MLModelsSection from "./sections/MLModelsSection";
+import PredictionSection from "./sections/PredictionSection";
+import AnomaliesSection from "./sections/AnomaliesSection";
 import ParametersSection from "./sections/ParametersSection";
 
 const sectionMeta: Record<string, { title: string; subtitle: string }> = {
-  overview:   { title: "Vue Globale et Topologie", subtitle: "Vue consolidée de la topologie et des interfaces réseau | Orange Tunisie" },
+  overview:   { title: "Vue Globale et Topologie Réseaux", subtitle: "Vue consolidée de la topologie et des interfaces réseau | Orange Tunisie" },
   traffic:    { title: "Analyse Réseaux",            subtitle: "Visualisation brute par interface: trafic, multicast et disponibilité | Orange Tunisie" },
-  prediction: { title: "Prédiction de Congestion",      subtitle: "Prévisions Prophet 24h — Valeurs réelles vs prédites — Tableau & graphiques | Orange Tunisie" },
-  "ml-models":{ title: "Modèles de Machine Learning",   subtitle: "Performance — Isolation Forest & LSTM Autoencoder | Orange Tunisie" },
-  parameters: { title: "Paramètres des Modèles",        subtitle: "Configuration LSTM Autoencoder · Isolation Forest · Prophet | Orange Tunisie" },
+  "ml-models":{ title: "Détection ML",              subtitle: "Détection d'anomalies — Isolation Forest & LSTM Autoencoder | Orange Tunisie" },
+  prediction: { title: "Prédiction de Congestion",  subtitle: "Prévisions Prophet 24h — Valeurs réelles vs prédites — Tableau & graphiques | Orange Tunisie" },
+  anomalies:  { title: "Alertes",                   subtitle: "Rapport d'anomalies LSTM & Autoencoder par liaison | Orange Tunisie" },
+  parameters: { title: "Paramètres des Modèles",    subtitle: "Configuration LSTM Autoencoder · Isolation Forest · Prophet | Orange Tunisie" },
 };
 
 export default function App() {
@@ -24,8 +26,9 @@ export default function App() {
     switch (activeSection) {
       case "overview":   return <OverviewSection />;
       case "traffic":    return <TrafficSection />;
-      case "prediction": return <PredictionSection />;
       case "ml-models":  return <MLModelsSection />;
+      case "prediction": return <PredictionSection />;
+      case "anomalies":  return <AnomaliesSection />;
       case "parameters": return <ParametersSection />;
       default:           return <OverviewSection />;
     }
