@@ -6,7 +6,6 @@ import TrafficSection from "./sections/TrafficSection";
 import MLModelsSection from "./sections/MLModelsSection";
 import PredictionSection from "./sections/PredictionSection";
 import AnomaliesSection from "./sections/AnomaliesSection";
-import ParametersSection from "./sections/ParametersSection";
 
 const sectionMeta: Record<string, { title: string; subtitle: string }> = {
   overview:   { title: "Vue Globale et Topologie Réseaux", subtitle: "Vue consolidée de la topologie et des interfaces réseau | Orange Tunisie" },
@@ -14,7 +13,6 @@ const sectionMeta: Record<string, { title: string; subtitle: string }> = {
   "ml-models":{ title: "Détection ML",              subtitle: "Détection d'anomalies — Isolation Forest & LSTM Autoencoder | Orange Tunisie" },
   prediction: { title: "Prédiction de Congestion",  subtitle: "Prévisions Prophet 24h — Valeurs réelles vs prédites — Tableau & graphiques | Orange Tunisie" },
   anomalies:  { title: "Alertes",                   subtitle: "Rapport d'anomalies LSTM & Autoencoder par liaison | Orange Tunisie" },
-  parameters: { title: "Paramètres des Modèles",    subtitle: "Configuration LSTM Autoencoder · Isolation Forest · Prophet | Orange Tunisie" },
 };
 
 export default function App() {
@@ -29,7 +27,6 @@ export default function App() {
       case "ml-models":  return <MLModelsSection />;
       case "prediction": return <PredictionSection />;
       case "anomalies":  return <AnomaliesSection />;
-      case "parameters": return <ParametersSection />;
       default:           return <OverviewSection />;
     }
   };
@@ -64,6 +61,8 @@ export default function App() {
               <span>Prophet</span>
               <span style={{ color: "#222" }}>•</span>
               <span style={{ color: "#FF6600" }}>v3.0.0</span>
+              <span style={{ color: "#222" }}>•</span>
+              <span style={{ color: "#555" }}>Développé le <span style={{ color: "#FF8C00", fontWeight: 600 }}>30 avril 2026</span></span>
             </div>
           </div>
         </footer>

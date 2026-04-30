@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, Activity, Brain,
-  ChevronRight, TrendingUp, Sliders, Bell,
+  ChevronRight, TrendingUp, Bell,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -22,7 +22,6 @@ const navGroups = [
       { id: "ml-models",  label: "Détection ML",          icon: Brain },
       { id: "prediction", label: "Prédiction Congestion",  icon: TrendingUp },
       { id: "anomalies",  label: "Alertes",                icon: Bell },
-      { id: "parameters", label: "Paramètres Modèles",     icon: Sliders },
     ],
   },
 ];

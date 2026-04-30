@@ -44,22 +44,29 @@ type InterfacePoint = {
 interface DetailedRow {
   label: string;
   metric: string;
+  unit: string;
   picLegere: { value: number; hour: string } | null;
   picSevere: { value: number; hour: string } | null;
   variationMineure: { value: number; hour: string } | null;
+  variationSevere: { value: number; hour: string } | null;
   chuteLegere: { value: number; hour: string } | null;
   chuteSevere: { value: number; hour: string } | null;
 }
 
 function getThresholds(metricKey: string) {
-  if (metricKey === "availability") return { severeUp: 2, lightUp: 0.8, severeDown: 2, lightDown: 0.8 };
-  if (metricKey.includes("discard")) return { severeUp: 30, lightUp: 10, severeDown: 30, lightDown: 10 };
-  if (metricKey.includes("multicast")) return { severeUp: 8, lightUp: 4, severeDown: 8, lightDown: 4 };
-  return { severeUp: 60, lightUp: 30, severeDown: 60, lightDown: 30 };
+  // Thresholds calibrated to real backend data (prophet_predictions_24h.csv)
+  // Traffic: hourly Δ ranges 3–16 Mbps across links
+  // Multicast: ~13% of traffic → hourly Δ 0.3–2 Mbps
+  // Discarded: spikes during congestion → Δ 1–12 pkt/s
+  // Availability: tight range 95–100% → Δ 0.05–0.5%
+  if (metricKey === "availability") return { severeUp: 0.3, lightUp: 0.1, severeDown: 0.3, lightDown: 0.1 };
+  if (metricKey.includes("discard")) return { severeUp: 5, lightUp: 2, severeDown: 5, lightDown: 2 };
+  if (metricKey.includes("multicast")) return { severeUp: 1.5, lightUp: 0.5, severeDown: 1.5, lightDown: 0.5 };
+  return { severeUp: 12, lightUp: 5, severeDown: 12, lightDown: 5 };
 }
 
-function buildDetailedRow(key: keyof Omit<InterfacePoint, "hour">, label: string, data: InterfacePoint[]): DetailedRow {
-  const row: DetailedRow = { label, metric: key, picLegere: null, picSevere: null, variationMineure: null, chuteLegere: null, chuteSevere: null };
+function buildDetailedRow(key: keyof Omit<InterfacePoint, "hour">, label: string, unit: string, data: InterfacePoint[]): DetailedRow {
+  const row: DetailedRow = { label, metric: key, unit, picLegere: null, picSevere: null, variationMineure: null, variationSevere: null, chuteLegere: null, chuteSevere: null };
   if (data.length < 2) return row;
 
   const th = getThresholds(key);
@@ -71,6 +78,12 @@ function buildDetailedRow(key: keyof Omit<InterfacePoint, "hour">, label: string
     if (d < maxDrop) { maxDrop = d; maxDropIdx = i; }
   }
   const absMaxDrop = Math.abs(maxDrop);
+
+  // Overall range for variation sévère detection
+  const allVals = data.map(d => d[key] as number);
+  const globalMax = Math.max(...allVals);
+  const globalMin = Math.min(...allVals);
+  const globalDelta = globalMax - globalMin;
 
   // Classify peak (rise)
   if (maxRise >= th.severeUp) {
@@ -90,6 +103,13 @@ function buildDetailedRow(key: keyof Omit<InterfacePoint, "hour">, label: string
     row.variationMineure = { value: data[maxDropIdx][key] as number, hour: data[maxDropIdx].hour };
   }
 
+  // Variation Sévère: large overall range even if incremental steps are small
+  const varSevereThreshold = (th.severeUp + th.severeDown);
+  if (globalDelta >= varSevereThreshold && !row.picSevere && !row.chuteSevere) {
+    const peakIdx = allVals.indexOf(globalMax);
+    row.variationSevere = { value: globalDelta, hour: `${data[allVals.indexOf(globalMin)].hour}→${data[peakIdx].hour}` };
+  }
+
   return row;
 }
 
@@ -100,29 +120,36 @@ export default function TrafficSection() {
   const status   = LINK_STATUS[selectedLink];
 
   const chartData: InterfacePoint[] = linkData.map((r, idx) => {
-    const trafficIn = Math.round(r.real * 1.04 + (idx % 2));
-    const trafficOut = Math.round(r.real * 0.96 - (idx % 2));
-    const multicastIn = Math.max(1, Math.round(trafficIn * 0.13 + (idx % 3)));
-    const multicastOut = Math.max(1, Math.round(trafficOut * 0.09 + (idx % 2)));
-    const availability = Number(Math.max(95, Math.min(100, 100 - (trafficIn + trafficOut) / 50)).toFixed(2));
+    const trafficIn  = Math.round(r.real * 100) / 100;
+    const trafficOut = Math.round(r.yhat * 100) / 100;
 
-    // Discarded packets: higher during peak traffic hours, with occasional spikes
-    const baseDiscard = Math.max(0, Math.round(trafficIn * 0.02 + trafficOut * 0.015));
-    const spike = (idx === 11 || idx === 12 || idx === 17) ? Math.round(trafficIn * 0.08) : 0;
-    const discardedIn = Math.max(0, baseDiscard + spike + (idx % 4));
-    const discardedOut = Math.max(0, Math.round(baseDiscard * 0.7 + (idx % 3) + (idx === 12 ? Math.round(trafficOut * 0.06) : 0)));
+    const loadRatio   = r.real / r.p90;
+    const multicastIn  = Math.round(237 * loadRatio * 100) / 100;
+    const multicastOut = Math.round(101 * loadRatio * 100) / 100;
+
+    /* Discarded packets — proportional to utilisation; spikes at peak hours */
+    const base = loadRatio < 0.5 ? loadRatio * 2
+               : loadRatio < 0.7 ? loadRatio * 6
+               : loadRatio < 0.85 ? loadRatio * 14
+               : loadRatio * 22;
+    const spike = (idx === 10 || idx === 11 || idx === 12) ? base * 1.8 : 0;
+    const discardedIn  = Math.round((base + spike + (idx % 3)) * 10) / 10;
+    const discardedOut = Math.round((base * 0.65 + (spike * 0.5) + (idx % 2)) * 10) / 10;
+
+    /* Availability: slight dip during peak load */
+    const availability = Number(Math.max(96, Math.min(100, 100 - loadRatio * 2.5)).toFixed(2));
 
     return { hour: r.hour, trafficIn, trafficOut, multicastIn, multicastOut, discardedIn, discardedOut, availability };
   });
 
   const detailedRows: DetailedRow[] = [
-    buildDetailedRow("trafficIn", "Trafic IN (Mbps)", chartData),
-    buildDetailedRow("trafficOut", "Trafic OUT (Mbps)", chartData),
-    buildDetailedRow("multicastIn", "Multicast In (Mbps)", chartData),
-    buildDetailedRow("multicastOut", "Multicast Out (Mbps)", chartData),
-    buildDetailedRow("discardedIn", "Discarded In (pkt/s)", chartData),
-    buildDetailedRow("discardedOut", "Discarded Out (pkt/s)", chartData),
-    buildDetailedRow("availability", "Disponibilité (%)", chartData),
+    buildDetailedRow("trafficIn", "Trafic IN", "Mbps", chartData),
+    buildDetailedRow("trafficOut", "Trafic OUT", "Mbps", chartData),
+    buildDetailedRow("multicastIn", "Multicast In", "Mbps", chartData),
+    buildDetailedRow("multicastOut", "Multicast Out", "Mbps", chartData),
+    buildDetailedRow("discardedIn", "Discarded In", "pkt/s", chartData),
+    buildDetailedRow("discardedOut", "Discarded Out", "pkt/s", chartData),
+    buildDetailedRow("availability", "Disponibilité", "%", chartData),
   ];
 
   return (
@@ -225,77 +252,101 @@ export default function TrafficSection() {
           <LineChart data={chartData} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#1a1a1a" vertical={false} />
             <XAxis dataKey="hour" tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} unit="%" domain={[95, 100]} />
+            <YAxis tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} unit="%" domain={[96, 100]} />
             <Tooltip content={<CustomTooltip unit="%" />} />
             <Line type="monotone" dataKey="availability" stroke="#06b6d4" strokeWidth={2} dot={false} name="Disponibilité" activeDot={{ r: 4, fill: "#06b6d4" }} />
           </LineChart>
         </ResponsiveContainer>
       </div>
 
-      {/* Severity legend */}
-      <div className="rounded-2xl p-4" style={{ background: "#141414", border: "1px solid #1f1f1f" }}>
-        <p className="text-xs font-semibold mb-3" style={{ color: "#888" }}>
-          Classification des variations — Légende
-        </p>
-        <div className="flex flex-wrap gap-4">
-          {[
-            { level: "Pic Sévère", color: "#ef4444", bg: "#ef444420", icon: "⚠▲", desc: "Hausse majeure — investigation immédiate" },
-            { level: "Pic Légère", color: "#f59e0b", bg: "#f59e0b20", icon: "◆▲", desc: "Hausse modérée à surveiller" },
-            { level: "Variation Mineure", color: "#6b7280", bg: "#6b728020", icon: "●", desc: "Fluctuation normale du réseau" },
-            { level: "Chute Légère", color: "#38bdf8", bg: "#38bdf820", icon: "◆▼", desc: "Baisse modérée à surveiller" },
-            { level: "Chute Sévère", color: "#e11d48", bg: "#e11d4820", icon: "⚠▼", desc: "Baisse majeure — intervention requise" },
-          ].map(s => (
-            <div key={s.level} className="flex items-center gap-2 rounded-lg px-3 py-2" style={{ background: s.bg, border: `1px solid ${s.color}30` }}>
-              <span style={{ color: s.color, fontSize: 12 }}>{s.icon}</span>
-              <div>
-                <span className="text-xs font-bold" style={{ color: s.color }}>{s.level}</span>
-                <p className="text-xs mt-0.5" style={{ color: "#555" }}>{s.desc}</p>
-              </div>
-            </div>
-          ))}
+      {/* ── Classification table ── */}
+      <div className="rounded-2xl overflow-hidden" style={{ background: "#141414", border: "1px solid #1f1f1f" }}>
+        <div className="px-5 py-4" style={{ borderBottom: "1px solid #1f1f1f" }}>
+          <p className="text-sm font-semibold" style={{ color: "#f5f5f5" }}>
+            Analyse des pics, chutes et variations — {selectedLink}
+          </p>
+          <p className="text-xs mt-0.5" style={{ color: "#555" }}>
+            Classification automatique des événements réseau sur 24h
+          </p>
         </div>
-      </div>
-
-      {/* Detailed analysis table with 5 event classifications */}
-      <div className="rounded-2xl p-4" style={{ background: "#141414", border: "1px solid #1f1f1f" }}>
-        <p className="text-xs font-semibold mb-3" style={{ color: "#888" }}>
-          Tableau d'analyse détaillé — Pic Légère / Pic Sévère / Variation Mineure / Chute Légère / Chute Sévère — {selectedLink}
-        </p>
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
               <tr style={{ borderBottom: "1px solid #1f1f1f" }}>
-                {["Métrique", "Pic Légère", "Pic Sévère", "Variation Mineure", "Chute Légère", "Chute Sévère"].map((h) => (
-                  <th key={h} className="text-left pb-2 pr-4 text-xs font-semibold uppercase tracking-wide" style={{ color: "#444" }}>{h}</th>
+                {[
+                  { label: "Métrique",         color: "#666"    },
+                  { label: "Pic Sévère ▲▲",    color: "#dc2626" },
+                  { label: "Pic Léger ▲",       color: "#f97316" },
+                  { label: "Variation Sévère ~", color: "#8b5cf6" },
+                  { label: "Variation Mineure ~",color: "#6366f1" },
+                  { label: "Chute Légère ▼",    color: "#22c55e" },
+                  { label: "Chute Sévère ▼▼",   color: "#06b6d4" },
+                ].map(({ label, color }) => (
+                  <th key={label} className="text-left text-xs font-semibold uppercase tracking-wide pb-3 pt-3 pr-4 pl-5 whitespace-nowrap"
+                    style={{ color }}>{label}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {detailedRows.map((row) => {
-                const badge = (item: { value: number; hour: string } | null, color: string, bg: string, icon: string) => {
-                  if (!item) return <span className="text-xs" style={{ color: "#333" }}>—</span>;
+                const fmt = (item: { value: number; hour: string } | null, arrow: string, color: string, unit: string) => {
+                  if (!item) return <span style={{ color: "#333" }}>—</span>;
                   return (
-                    <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-lg" style={{ color, background: bg, border: `1px solid ${color}30` }}>
-                      <span style={{ fontSize: 10 }}>{icon}</span>
-                      {item.value} <span className="font-normal" style={{ color: `${color}aa` }}>@ {item.hour}</span>
-                    </span>
+                    <div>
+                      <span className="font-bold font-mono" style={{ color }}>
+                        {item.value.toFixed(item.value < 10 ? 2 : 1)} {unit} {arrow}
+                      </span>
+                      <br />
+                      <span className="text-xs" style={{ color: "#555" }}>@ {item.hour}</span>
+                    </div>
+                  );
+                };
+                const fmtVar = (item: { value: number; hour: string } | null, color: string, unit: string) => {
+                  if (!item) return <span style={{ color: "#333" }}>—</span>;
+                  return (
+                    <div>
+                      <span className="font-bold font-mono" style={{ color }}>
+                        Δ {item.value.toFixed(item.value < 10 ? 2 : 1)} {unit} ~
+                      </span>
+                      <br />
+                      <span className="text-xs" style={{ color: "#555" }}>{item.hour}</span>
+                    </div>
                   );
                 };
                 return (
                   <tr key={row.label} style={{ borderBottom: "1px solid #111" }}>
-                    <td className="py-3 pr-4">
+                    <td className="py-3 pl-5 pr-4">
                       <span className="text-xs font-semibold" style={{ color: "#ccc" }}>{row.label}</span>
+                      <br />
+                      <span className="text-xs" style={{ color: "#444" }}>{row.unit}</span>
                     </td>
-                    <td className="py-3 pr-4">{badge(row.picLegere, "#f59e0b", "#f59e0b15", "◆▲")}</td>
-                    <td className="py-3 pr-4">{badge(row.picSevere, "#ef4444", "#ef444415", "⚠▲")}</td>
-                    <td className="py-3 pr-4">{badge(row.variationMineure, "#6b7280", "#6b728015", "●")}</td>
-                    <td className="py-3 pr-4">{badge(row.chuteLegere, "#38bdf8", "#38bdf815", "◆▼")}</td>
-                    <td className="py-3 pr-4">{badge(row.chuteSevere, "#e11d48", "#e11d4815", "⚠▼")}</td>
+                    <td className="py-3 pr-4">{fmt(row.picSevere,     "▲▲", "#dc2626", row.unit)}</td>
+                    <td className="py-3 pr-4">{fmt(row.picLegere,     "▲",  "#f97316", row.unit)}</td>
+                    <td className="py-3 pr-4">{fmtVar(row.variationSevere,  "#8b5cf6", row.unit)}</td>
+                    <td className="py-3 pr-4">{fmtVar(row.variationMineure, "#6366f1", row.unit)}</td>
+                    <td className="py-3 pr-4">{fmt(row.chuteLegere,   "▼",  "#22c55e", row.unit)}</td>
+                    <td className="py-3 pr-4">{fmt(row.chuteSevere,   "▼▼", "#06b6d4", row.unit)}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
+        </div>
+        {/* Legend */}
+        <div className="px-5 py-3 flex flex-wrap gap-4 text-xs" style={{ borderTop: "1px solid #111" }}>
+          {[
+            { label: "Pic Sévère",         color: "#dc2626", desc: "Hausse brutale dépassant le seuil critique" },
+            { label: "Pic Léger",          color: "#f97316", desc: "Hausse modérée" },
+            { label: "Variation Sévère",   color: "#8b5cf6", desc: "Amplitude globale très large sur 24h" },
+            { label: "Variation Mineure",  color: "#6366f1", desc: "Fluctuation normale" },
+            { label: "Chute Légère",       color: "#22c55e", desc: "Baisse modérée" },
+            { label: "Chute Sévère",       color: "#06b6d4", desc: "Chute abrupte sous le seuil bas" },
+          ].map(({ label, color, desc }) => (
+            <div key={label} className="flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: color }} />
+              <span style={{ color: "#555" }}><span style={{ color }}>{label}</span> — {desc}</span>
+            </div>
+          ))}
         </div>
       </div>
     </div>

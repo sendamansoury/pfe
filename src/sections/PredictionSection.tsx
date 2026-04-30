@@ -152,22 +152,6 @@ export default function PredictionSection() {
 
   const peakRow = linkDataIO.reduce((a, b) => (a.pct_p90 > b.pct_p90 ? a : b), linkDataIO[0]);
   const alertRows = linkDataIO.filter((r) => r.congestion === "Alerte" || r.congestion === "Critique");
-  const patternStats = useMemo(() => {
-    const byHour = linkDataIO.reduce<Record<string, { count: number; totalIn: number; totalOut: number }>>((acc, row) => {
-      if (!acc[row.hour]) acc[row.hour] = { count: 0, totalIn: 0, totalOut: 0 };
-      acc[row.hour].count += 1;
-      acc[row.hour].totalIn += row.trafficIn;
-      acc[row.hour].totalOut += row.trafficOut;
-      return acc;
-    }, {});
-    return Object.entries(byHour).map(([hour, v]) => ({
-      hour,
-      inMean: Number((v.totalIn / v.count).toFixed(1)),
-      outMean: Number((v.totalOut / v.count).toFixed(1)),
-      gap: Number((v.totalIn / v.count - v.totalOut / v.count).toFixed(1)),
-    }));
-  }, [linkDataIO]);
-
   return (
     <div className="space-y-6">
       {/* KPI Row */}
@@ -325,7 +309,7 @@ export default function PredictionSection() {
           </div>
 
           {/* Congestion distribution + pattern */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div>
             <div className="rounded-2xl p-4" style={{ background: "#1a1a1a", border: "1px solid #2a2a2a" }}>
               <h3 className="font-semibold text-sm mb-4" style={{ color: "#f5f5f5" }}>Distribution 24h — {selectedLink}</h3>
               {report && (
@@ -352,23 +336,6 @@ export default function PredictionSection() {
                 </div>
               )}
             </div>
-            <div className="rounded-2xl p-4" style={{ background: "#1a1a1a", border: "1px solid #2a2a2a" }}>
-              <h3 className="font-semibold text-sm mb-3" style={{ color: "#f5f5f5" }}>Pattern de Data — IN vs OUT</h3>
-              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                {patternStats.map((p) => (
-                  <div key={p.hour} className="rounded-lg p-2" style={{ background: "#111" }}>
-                    <div className="flex items-center justify-between text-xs">
-                      <span style={{ color: "#888" }}>{p.hour}</span>
-                      <span style={{ color: p.gap >= 0 ? "#3b82f6" : "#22c55e" }}>Gap: {p.gap} Mbps</span>
-                    </div>
-                    <div className="mt-1 flex items-center justify-between text-xs font-mono">
-                      <span style={{ color: "#3b82f6" }}>IN {p.inMean}</span>
-                      <span style={{ color: "#22c55e" }}>OUT {p.outMean}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
           </div>
 
           {/* Per-interface recap table */}
@@ -383,7 +350,7 @@ export default function PredictionSection() {
               <table className="w-full">
                 <thead>
                   <tr style={{ borderBottom: "1px solid #222" }}>
-                    {["Interface", "MAE (Mbps)", "MAPE (%)", "RMSE", "Bias", "Pic %P90"].map((h) => (
+                    {["Interface", "MAE (Mbps)", "MAPE (%)", "RMSE", "Pic %P90"].map((h) => (
                       <th key={h} className="text-left text-xs font-semibold uppercase tracking-wide pb-3 pr-4" style={{ color: "#555" }}>{h}</th>
                     ))}
                   </tr>
@@ -395,7 +362,6 @@ export default function PredictionSection() {
                       <td className="py-2 pr-4"><span className="text-xs font-mono" style={{ color: "#22c55e" }}>{row.mae}</span></td>
                       <td className="py-2 pr-4"><span className="text-xs font-mono" style={{ color: "#a78bfa" }}>{row.mape}</span></td>
                       <td className="py-2 pr-4"><span className="text-xs font-mono" style={{ color: "#06b6d4" }}>{row.rmse}</span></td>
-                      <td className="py-2 pr-4"><span className="text-xs font-mono" style={{ color: row.bias >= 0 ? "#22c55e" : "#ef4444" }}>{row.bias}</span></td>
                       <td className="py-2 pr-4"><span className="text-xs font-mono" style={{ color: "#f59e0b" }}>{row.peakPct}% ({row.peakHour})</span></td>
                     </tr>
                   ))}
