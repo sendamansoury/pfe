@@ -3,8 +3,9 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from "recharts";
 import {
-  prophetPredictions, ALL_LINKS, LINK_STATUS,
+  ALL_LINKS, LINK_STATUS,
 } from "../data/realData";
+import { useData } from "../context/DataContext";
 
 const CustomTooltip = ({ active, payload, label, unit = "Mbps" }: any) => {
   if (!active || !payload?.length) return null;
@@ -114,9 +115,10 @@ function buildDetailedRow(key: keyof Omit<InterfacePoint, "hour">, label: string
 }
 
 export default function TrafficSection() {
+  const { predictions } = useData();
   const [selectedLink, setSelectedLink] = useState<string>(ALL_LINKS[0]);
 
-  const linkData = prophetPredictions.filter(r => r.link === selectedLink);
+  const linkData = predictions.filter(r => r.link === selectedLink);
   const status   = LINK_STATUS[selectedLink];
 
   const chartData: InterfacePoint[] = linkData.map((r, idx) => {

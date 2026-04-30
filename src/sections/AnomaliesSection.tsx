@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   AlertTriangle, Bell, CheckCircle, Clock, Filter,
   TrendingUp, Zap, Shield, ChevronDown, ChevronUp,
 } from "lucide-react";
-import { lstmAnomaliesPerLink, prophetAlertReport } from "../data/realData";
+import { useData } from "../context/DataContext";
 
 /* ─── Types ─────────────────────────────────────────────────────────────── */
 type AlertLevel = "Critique" | "Alerte" | "Attention" | "Info";
@@ -37,11 +37,11 @@ const ANOMALY_HOURS: Record<string, string[]> = {
 
 const DATE_MAP: DateGroup[] = ["Aujourd'hui", "Hier", "Il y a 2 jours"];
 
-function buildAlerts(): AlertMessage[] {
+function buildAlerts(lstmAnomaliesPerLink: any[], prophetAlertReport: any[]): AlertMessage[] {
   const alerts: AlertMessage[] = [];
 
   /* Anomaly alerts from LSTM */
-  lstmAnomaliesPerLink.forEach((info, linkIdx) => {
+  lstmAnomaliesPerLink.forEach((info: any, linkIdx: number) => {
     const hours = ANOMALY_HOURS[info.link] ?? [];
     const isHigh = info.rate > 7;
     hours.forEach((hour, hi) => {
@@ -67,7 +67,7 @@ function buildAlerts(): AlertMessage[] {
   });
 
   /* Congestion prediction alerts from Prophet */
-  prophetAlertReport.forEach((rep, i) => {
+  prophetAlertReport.forEach((rep: any, i: number) => {
     if (rep.statut === "NORMAL") return;
     const isCritical = rep.max_pct >= 90;
     const level: AlertLevel = isCritical ? "Alerte" : "Attention";
@@ -89,7 +89,7 @@ function buildAlerts(): AlertMessage[] {
   });
 
   /* Action alerts: links with multiple alert hours */
-  prophetAlertReport.filter(r => r.h_alerte >= 4).forEach((rep, i) => {
+  prophetAlertReport.filter((r: any) => r.h_alerte >= 4).forEach((rep: any, i: number) => {
     alerts.push({
       id:      `action-${rep.liaison}`,
       type:    "action",
@@ -113,7 +113,7 @@ function buildAlerts(): AlertMessage[] {
   );
 }
 
-const ALL_ALERTS = buildAlerts();
+// ALL_ALERTS is now built inside the component with useMemo
 
 /* ─── Helpers ───────────────────────────────────────────────────────────── */
 const LEVEL_CFG: Record<AlertLevel, { color: string; bg: string; border: string; icon: React.ElementType }> = {
@@ -203,8 +203,14 @@ function AlertCard({ alert }: { alert: AlertMessage }) {
 
 /* ─── Main Section ───────────────────────────────────────────────────────── */
 export default function AnomaliesSection() {
+  const { lstmAnomalies, prophetAlerts } = useData();
   const [filterLevel, setFilterLevel] = useState<AlertLevel | "Tous">("Tous");
   const [filterType,  setFilterType]  = useState<AlertType  | "Tous">("Tous");
+
+  const ALL_ALERTS = useMemo(
+    () => buildAlerts(lstmAnomalies, prophetAlerts),
+    [lstmAnomalies, prophetAlerts]
+  );
 
   const filtered = ALL_ALERTS.filter(a =>
     (filterLevel === "Tous" || a.level === filterLevel) &&

@@ -5,9 +5,9 @@ import {
   ResponsiveContainer, ReferenceLine, Legend,
 } from "recharts";
 import {
-  prophetPredictions, prophetAlertReport,
   ALL_LINKS, CONGESTION_COLORS, type CongestionLevel, type LinkName,
 } from "../data/realData";
+import { useData } from "../context/DataContext";
 
 const ORANGE = "#FF6600";
 
@@ -42,7 +42,7 @@ function classifyCongestion(pct: number): CongestionLevel {
   return "Normal";
 }
 
-function buildPredictionsByModel(model: ForecastModel) {
+function buildPredictionsByModel(model: ForecastModel, prophetPredictions: any[]) {
   const modelFactors: Record<ForecastModel, { mult: number; shift: number }> = {
     ARIMA: { mult: 0.97, shift: -0.7 },
     SARIMA: { mult: 0.985, shift: -0.3 },
@@ -111,14 +111,15 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 };
 
 export default function PredictionSection() {
+  const { predictions, prophetAlerts } = useData();
   const [selectedLink, setSelectedLink] = useState<LinkName>("GAB_0012→GAB_0016");
   const [activeTab, setActiveTab] = useState<"chart" | "table">("chart");
   const [filterCongestion, setFilterCongestion] = useState<CongestionLevel | "all">("all");
   const [selectedModel, setSelectedModel] = useState<ForecastModel>("Prophet");
 
   const modelPredictions = useMemo(
-    () => buildPredictionsByModel(selectedModel),
-    [selectedModel]
+    () => buildPredictionsByModel(selectedModel, predictions),
+    [selectedModel, predictions]
   );
 
   const linkData = useMemo(
@@ -135,7 +136,7 @@ export default function PredictionSection() {
     [linkData]
   );
 
-  const report = prophetAlertReport.find((r) => r.liaison === selectedLink);
+  const report = prophetAlerts.find((r) => r.liaison === selectedLink);
   const modelMetrics = useMemo(() => computeMetrics(linkData), [linkData]);
   const metricsByInterface = useMemo(
     () =>

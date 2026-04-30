@@ -2,13 +2,11 @@ import { useMemo, useState } from "react";
 import { Activity, Database, Link2, Network, Upload } from "lucide-react";
 import { CircleMarker, MapContainer, Polyline, Popup, TileLayer, Tooltip as MapTooltip } from "react-leaflet";
 import {
-  prophetAlertReport, autoencoderResults,
   lstmForecastingInfo, LINK_STATUS, NODES,
 } from "../data/realData";
+import { useData } from "../context/DataContext";
 
 const ORANGE = "#FF6600";
-
-const totalPts   = autoencoderResults.reduce((s, r) => s + r.total, 0);
 
 const LINK_DEFS = [
   { from: "GAB_0012", to: "GAB_0016", key: "GAB_0012→GAB_0016" },
@@ -31,6 +29,8 @@ function parseCsvPreview(content: string) {
 }
 
 export default function OverviewSection() {
+  const { prophetAlerts, autoencoderResults } = useData();
+  const totalPts = autoencoderResults.reduce((s: number, r: any) => s + r.total, 0);
   const [dataUrl, setDataUrl] = useState("");
   const [loadingUrl, setLoadingUrl] = useState(false);
   const [loadedSource, setLoadedSource] = useState<string>("Data interne (realData.ts)");
@@ -41,9 +41,9 @@ export default function OverviewSection() {
   const datasetEnd = `${periodEndRaw} 23:55`;
 
   const interfacesRows = useMemo(() => {
-    return prophetAlertReport.map((item) => {
+    return prophetAlerts.map((item) => {
       const [from, to] = item.liaison.split("→");
-      const idx = prophetAlertReport.findIndex((row) => row.liaison === item.liaison);
+      const idx = prophetAlerts.findIndex((row: any) => row.liaison === item.liaison);
       const trafficMbps = Number((item.max_pct * 1.25 + idx * 2.1).toFixed(1));
       const latencyMs = Number((11 + idx * 2.7 + (item.statut === "ALERTE" ? 5 : 2)).toFixed(1));
       const packetLossPct = Number((0.12 + idx * 0.09 + (item.statut === "ALERTE" ? 0.35 : 0.15)).toFixed(2));

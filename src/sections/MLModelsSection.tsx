@@ -9,8 +9,9 @@ import {
   Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, Scatter, Legend,
 } from "recharts";
 import {
-  ALL_LINKS, lstmAnomaliesPerLink, prophetPredictions, type LinkName,
+  ALL_LINKS, type LinkName,
 } from "../data/realData";
+import { useData } from "../context/DataContext";
 
 /* ── Vraies dates CSV : 19 mars → 31 mars 2026 ─────────────────────────────── */
 const AVAILABLE_DATES: Date[] = [];
@@ -122,6 +123,7 @@ const ScoreTooltip = ({ active, payload, label, threshold }: any) => {
 };
 
 export default function MLModelsSection() {
+  const { lstmAnomalies, predictions } = useData();
   const [selectedLink,    setSelectedLink]    = useState<LinkName>(ALL_LINKS[0]);
   const [selectedModel,   setSelectedModel]   = useState<DetectionModel>("LSTM");
   const [selectedDateIdx, setSelectedDateIdx] = useState<number>(AVAILABLE_DATES.length - 1);
@@ -133,7 +135,7 @@ export default function MLModelsSection() {
   const dateInfo = fmtDate(AVAILABLE_DATES[selectedDateIdx]);
 
   const lstmInfo = useMemo(
-    () => lstmAnomaliesPerLink.find((r) => r.link === selectedLink) ?? lstmAnomaliesPerLink[0],
+    () => lstmAnomalies.find((r) => r.link === selectedLink) ?? lstmAnomalies[0],
     [selectedLink]
   );
   const threshold = lstmInfo.threshold * c.thresholdMult;
@@ -152,7 +154,7 @@ export default function MLModelsSection() {
   }, [c.base, idx]);
 
   const detectionData = useMemo(() => {
-    const linkRows = prophetPredictions.filter((r) => r.link === selectedLink);
+    const linkRows = predictions.filter((r) => r.link === selectedLink);
     return linkRows.map((r, h) => {
       const rawReal  = r.real * dayMult;
       const traffic  = Number((rawReal * 1.04 + (h % 2)).toFixed(1));
@@ -182,7 +184,7 @@ export default function MLModelsSection() {
           <div className="flex flex-wrap gap-2 flex-1">
             {ALL_LINKS.map((link) => {
               const active = selectedLink === link;
-              const info   = lstmAnomaliesPerLink.find((r) => r.link === link);
+              const info   = lstmAnomalies.find((r) => r.link === link);
               return (
                 <button key={link} onClick={() => setSelectedLink(link as LinkName)}
                   className="text-xs px-3 py-1.5 rounded-lg font-mono font-semibold transition-all flex items-center gap-1.5"

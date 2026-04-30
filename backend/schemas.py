@@ -1,0 +1,104 @@
+from pydantic import BaseModel
+
+
+class LSTMAnomalySchema(BaseModel):
+    link: str
+    n_test: int
+    n_anomalies: int
+    rate: float
+    threshold: float
+    detectability: str
+
+    model_config = {"from_attributes": True}
+
+
+class ProphetAlertSchema(BaseModel):
+    liaison: str
+    statut: str
+    h_normal: int
+    h_legere: int
+    h_attention: int
+    h_alerte: int
+    h_critique: int
+    max_pct: float
+    heure_max: str
+    mae: float
+    mape: float
+
+    model_config = {"from_attributes": True}
+
+
+class PredictionSchema(BaseModel):
+    hour: str
+    link: str
+    yhat: float
+    yhat_lower: float
+    yhat_upper: float
+    p90: float
+    pct_p90: float
+    congestion: str
+    real: float
+
+    model_config = {"from_attributes": True}
+
+
+class AutoencoderResultSchema(BaseModel):
+    link: str
+    total: int
+    anomalies: int
+    rate: float
+    mse_threshold: float
+    mse_max: float
+    mse_mean: float
+
+    model_config = {"from_attributes": True}
+
+
+class AnomalyEventSchema(BaseModel):
+    id_str: str
+    timestamp: str
+    interface: str
+    device: str
+    score: float
+    type: str
+    severity: str
+    model: str
+    status: str
+    description: str
+
+    model_config = {"from_attributes": True}
+
+
+class HistoricalAnomalySchema(BaseModel):
+    date: str
+    count: int
+
+    model_config = {"from_attributes": True}
+
+
+class DeviceSchema(BaseModel):
+    id: str
+    name: str
+    type: str
+    ip: str
+    interfaces: int
+    status: str
+    uptime: str
+    traffic: str
+    last_seen: str
+
+    model_config = {"from_attributes": True}
+
+
+class TrafficHourlySchema(BaseModel):
+    link: str
+    hour: str
+    inbound_mbps: float
+    outbound_mbps: float
+    mcast_in: float
+    mcast_out: float
+    discard_in: float
+    discard_out: float
+    availability: float
+
+    model_config = {"from_attributes": True}

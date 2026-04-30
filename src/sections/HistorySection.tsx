@@ -1,19 +1,21 @@
 import { useState } from "react";
 import { Calendar, Download, Filter, BarChart2 } from "lucide-react";
-import { anomalies, historicalAnomaliesPerDay } from "../data/mockData";
+import { useData } from "../context/DataContext";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, ReferenceLine, AreaChart, Area,
 } from "recharts";
 
 export default function HistorySection() {
+  const { anomalies, historicalAnomalies } = useData();
+  const historicalAnomaliesPerDay = historicalAnomalies;
   const [dateFrom, setDateFrom] = useState("2025-05-15");
   const [dateTo, setDateTo] = useState("2025-06-14");
   const [selectedType, setSelectedType] = useState("all");
 
-  const totalAnomalies30d = historicalAnomaliesPerDay.reduce((s, d) => s + d.count, 0);
-  const avgPerDay = (totalAnomalies30d / historicalAnomaliesPerDay.length).toFixed(1);
-  const maxDay = historicalAnomaliesPerDay.reduce((max, d) => d.count > max.count ? d : max);
+  const totalAnomalies30d = historicalAnomaliesPerDay.reduce((s: number, d: any) => s + d.count, 0);
+  const avgPerDay = (totalAnomalies30d / (historicalAnomaliesPerDay.length || 1)).toFixed(1);
+  const maxDay = historicalAnomaliesPerDay.reduce((max: any, d: any) => d.count > max.count ? d : max, { count: 0, date: "—" });
 
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {

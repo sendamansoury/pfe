@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Router, Server, ShieldCheck, Monitor, Search, Wifi, WifiOff, AlertTriangle, Clock } from "lucide-react";
-import { devices, type DeviceStatus } from "../data/mockData";
+import { type DeviceStatus } from "../data/mockData";
+import { useData } from "../context/DataContext";
 
 const statusConfig: Record<DeviceStatus, { label: string; color: string; dot: string; bg: string; icon: any }> = {
   normal: { label: "Normal", color: "text-emerald-400", dot: "bg-emerald-400", bg: "bg-emerald-500/10 border-emerald-500/20", icon: Wifi },
@@ -24,11 +25,12 @@ const typeColorMap: Record<string, string> = {
 };
 
 export default function DevicesSection() {
+  const { devices } = useData();
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<DeviceStatus | "all">("all");
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
 
-  const filtered = devices.filter(d => {
+  const filtered = devices.filter((d: any) => {
     const matchSearch = !search || d.name.toLowerCase().includes(search.toLowerCase()) ||
       d.ip.includes(search) || d.type.toLowerCase().includes(search.toLowerCase());
     const matchStatus = filterStatus === "all" || d.status === filterStatus;
@@ -36,10 +38,10 @@ export default function DevicesSection() {
   });
 
   const counts = {
-    normal: devices.filter(d => d.status === "normal").length,
-    anomalie: devices.filter(d => d.status === "anomalie").length,
-    warning: devices.filter(d => d.status === "warning").length,
-    offline: devices.filter(d => d.status === "offline").length,
+    normal:   devices.filter((d: any) => d.status === "normal").length,
+    anomalie: devices.filter((d: any) => d.status === "anomalie").length,
+    warning:  devices.filter((d: any) => d.status === "warning").length,
+    offline:  devices.filter((d: any) => d.status === "offline").length,
   };
 
   return (

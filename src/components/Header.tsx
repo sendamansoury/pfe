@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw, Download, Search } from "lucide-react";
-import { prophetAlertReport } from "../data/realData";
+import { useData } from "../context/DataContext";
 
 interface HeaderProps {
   title: string;
@@ -8,10 +8,11 @@ interface HeaderProps {
 }
 
 export default function Header({ title, subtitle }: HeaderProps) {
+  const { prophetAlerts } = useData();
   const [openNotifications, setOpenNotifications] = useState(false);
   const [readAlerts, setReadAlerts] = useState<string[]>([]);
   const notifRef = useRef<HTMLDivElement | null>(null);
-  const activeAlerts = prophetAlertReport.filter((a) => a.statut === "ALERTE");
+  const activeAlerts = prophetAlerts.filter((a) => a.statut === "ALERTE");
   const unreadAlerts = activeAlerts.filter((a) => !readAlerts.includes(a.liaison));
   const criticalCount = unreadAlerts.length;
   const latestAlert = activeAlerts[0];

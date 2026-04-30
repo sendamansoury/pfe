@@ -1,21 +1,20 @@
 import { useState } from "react";
 import { Activity, AlertTriangle, Info, Zap } from "lucide-react";
-import {
-  lstmAnomaliesPerLink, prophetAlertReport, NODES, LINK_STATUS, ALL_LINKS,
-} from "../data/realData";
+import { NODES, LINK_STATUS, ALL_LINKS } from "../data/realData";
+import { useData } from "../context/DataContext";
 
 const ORANGE = "#FF6600";
 
-const nodeStatus = (nodeId: string): { color: string; label: string } => {
-  const links = prophetAlertReport.filter(
+function nodeStatus(nodeId: string, prophetAlerts: any[]): { color: string; label: string } {
+  const links = prophetAlerts.filter(
     (r) => r.liaison.startsWith(nodeId) || r.liaison.endsWith(nodeId)
   );
-  const hasAlerte = links.some((l) => l.statut === "ALERTE");
+  const hasAlerte = links.some((l: any) => l.statut === "ALERTE");
   if (hasAlerte) return { color: "#ef4444", label: "ALERTE" };
-  const hasAttn = links.some((l) => l.statut === "ATTENTION");
+  const hasAttn = links.some((l: any) => l.statut === "ATTENTION");
   if (hasAttn) return { color: "#f97316", label: "ATTENTION" };
   return { color: "#22c55e", label: "OK" };
-};
+}
 
 const LINK_DEFS: { from: keyof typeof NODES; to: keyof typeof NODES; key: string }[] = [
   { from: "GAB_0012", to: "GAB_0016", key: "GAB_0012→GAB_0016" },
@@ -55,11 +54,12 @@ function arrowPath(x1: number, y1: number, x2: number, y2: number, offset: numbe
 }
 
 export default function TopologySection() {
+  const { prophetAlerts, lstmAnomalies } = useData();
   const [selectedLink, setSelectedLink] = useState<string | null>(null);
   const [hoveredNode, setHoveredNode] = useState<string | null>(null);
 
-  const selectedReport = prophetAlertReport.find((r) => r.liaison === selectedLink);
-  const selectedLSTM = lstmAnomaliesPerLink.find((r) => r.link === selectedLink);
+  const selectedReport = prophetAlerts.find((r) => r.liaison === selectedLink);
+  const selectedLSTM = lstmAnomalies.find((r) => r.link === selectedLink);
 
   return (
     <div className="space-y-6">
@@ -189,7 +189,7 @@ export default function TopologySection() {
 
             {/* Nodes */}
             {Object.values(NODES).map((node) => {
-              const st = nodeStatus(node.id);
+              const st = nodeStatus(node.id, prophetAlerts);
               const isHovered = hoveredNode === node.id;
               const lstmData = lstmAnomaliesPerLink.filter(
                 (l) => l.link.startsWith(node.id) || l.link.endsWith(node.id)
@@ -249,7 +249,7 @@ export default function TopologySection() {
             <h4 className="font-semibold text-sm mb-3" style={{ color: "#f5f5f5" }}>État des Nœuds</h4>
             <div className="space-y-3">
               {Object.values(NODES).map((node) => {
-                const st = nodeStatus(node.id);
+                const st = nodeStatus(node.id, prophetAlerts);
                 const lstmData = lstmAnomaliesPerLink.filter(
                   (l) => l.link.startsWith(node.id) || l.link.endsWith(node.id)
                 );

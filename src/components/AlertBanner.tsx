@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { AlertTriangle, X, ChevronRight } from "lucide-react";
-import { prophetAlertReport } from "../data/realData";
-
-const alerteLinks = prophetAlertReport.filter(r => r.statut === "ALERTE");
+import { useData } from "../context/DataContext";
 
 export default function AlertBanner() {
+  const { prophetAlerts } = useData();
   const [dismissed, setDismissed] = useState<string[]>([]);
-  const active = alerteLinks.filter(r => !dismissed.includes(r.liaison));
+  const active = prophetAlerts.filter(r => r.statut === "ALERTE" && !dismissed.includes(r.liaison));
 
   if (active.length === 0) return null;
 
