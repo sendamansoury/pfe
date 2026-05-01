@@ -10,7 +10,7 @@ import AnomaliesSection from "./sections/AnomaliesSection";
 const sectionMeta: Record<string, { title: string; subtitle: string }> = {
   overview:   { title: "Vue Globale et Topologie Réseaux", subtitle: "Vue consolidée de la topologie et des interfaces réseau | Orange Tunisie" },
   traffic:    { title: "Analyse Réseaux",            subtitle: "Visualisation brute par interface: trafic, multicast et disponibilité | Orange Tunisie" },
-  "ml-models":{ title: "Détection ML",              subtitle: "Détection d'anomalies — Isolation Forest & LSTM Autoencoder | Orange Tunisie" },
+  "ml-models":{ title: "Détection Anomalie",          subtitle: "Détection d'anomalies — Isolation Forest & LSTM Autoencoder | Orange Tunisie" },
   prediction: { title: "Prédiction de Congestion",  subtitle: "Prévisions Prophet 24h — Valeurs réelles vs prédites — Tableau & graphiques | Orange Tunisie" },
   anomalies:  { title: "Alertes",                   subtitle: "Rapport d'anomalies LSTM & Autoencoder par liaison | Orange Tunisie" },
 };

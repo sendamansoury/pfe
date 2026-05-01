@@ -19,7 +19,7 @@ const navGroups = [
   {
     label: "Détection & Prédiction",
     items: [
-      { id: "ml-models",  label: "Détection ML",          icon: Brain },
+      { id: "ml-models",  label: "Détection Anomalie",     icon: Brain },
       { id: "prediction", label: "Prédiction Congestion",  icon: TrendingUp },
       { id: "anomalies",  label: "Alertes",                icon: Bell },
     ],

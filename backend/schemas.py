@@ -29,6 +29,7 @@ class ProphetAlertSchema(BaseModel):
 
 
 class PredictionSchema(BaseModel):
+    date: str
     hour: str
     link: str
     yhat: float
@@ -92,6 +93,7 @@ class DeviceSchema(BaseModel):
 
 class TrafficHourlySchema(BaseModel):
     link: str
+    date: str
     hour: str
     inbound_mbps: float
     outbound_mbps: float
@@ -100,5 +102,36 @@ class TrafficHourlySchema(BaseModel):
     discard_in: float
     discard_out: float
     availability: float
+
+    model_config = {"from_attributes": True}
+
+
+class ForecastSeriesSchema(BaseModel):
+    model_name: str
+    link: str
+    date: str
+    hour: str
+    forecast_mbps: float
+
+    model_config = {"from_attributes": True}
+
+
+class LSTMForecastAlertSchema(BaseModel):
+    link: str
+    direction: str
+    alert: str
+    n_hours_congested: int
+    pct: float
+    threshold_mbps: float
+
+    model_config = {"from_attributes": True}
+
+
+class LSTMForecastPredictionSchema(BaseModel):
+    link: str
+    date: str
+    hour: str
+    direction: str
+    predicted_mbps: float
 
     model_config = {"from_attributes": True}

@@ -32,6 +32,7 @@ class ProphetAlert(Base):
 class Prediction(Base):
     __tablename__ = "predictions"
     id = Column(Integer, primary_key=True, autoincrement=True)
+    date = Column(String)         # "2026-03-19"
     hour = Column(String)
     link = Column(String)
     yhat = Column(Float)
@@ -94,7 +95,8 @@ class TrafficHourly(Base):
     __tablename__ = "traffic_hourly"
     id = Column(Integer, primary_key=True, autoincrement=True)
     link = Column(String, nullable=False)
-    hour = Column(String)        # "07:00"
+    date = Column(String)
+    hour = Column(String)
     inbound_mbps = Column(Float)
     outbound_mbps = Column(Float)
     mcast_in = Column(Float)
@@ -102,3 +104,34 @@ class TrafficHourly(Base):
     discard_in = Column(Float)
     discard_out = Column(Float)
     availability = Column(Float)
+
+
+class ForecastSeries(Base):
+    __tablename__ = "forecast_series"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    model_name = Column(String)       # "ARIMA" | "SARIMA"
+    link = Column(String)
+    date = Column(String)
+    hour = Column(String)
+    forecast_mbps = Column(Float)
+
+
+class LSTMForecastAlert(Base):
+    __tablename__ = "lstm_forecast_alerts"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    link = Column(String)
+    direction = Column(String)
+    alert = Column(String)
+    n_hours_congested = Column(Integer)
+    pct = Column(Float)
+    threshold_mbps = Column(Float)
+
+
+class LSTMForecastPrediction(Base):
+    __tablename__ = "lstm_forecast_predictions"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    link = Column(String)
+    date = Column(String)
+    hour = Column(String)
+    direction = Column(String)
+    predicted_mbps = Column(Float)

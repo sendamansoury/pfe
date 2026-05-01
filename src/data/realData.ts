@@ -44,6 +44,7 @@ export const prophetAlertReport: ProphetAlertRow[] = [
 export type CongestionLevel = "Normal" | "Légère" | "Attention" | "Alerte" | "Critique";
 
 export interface PredictionRow {
+  date: string;
   hour: string;
   link: string;
   yhat: number;
@@ -141,23 +142,39 @@ const link6_raw: [string, number, number][] = [
 ];
 const p90_6 = 75.0;
 
+// All dates in the dataset (2026-03-19 to 2026-03-31)
+const ALL_DATES = [
+  "2026-03-19", "2026-03-20", "2026-03-21", "2026-03-22", "2026-03-23",
+  "2026-03-24", "2026-03-25", "2026-03-26", "2026-03-27", "2026-03-28",
+  "2026-03-29", "2026-03-30", "2026-03-31",
+];
+
 function buildRows(raws: [string, number, number][], p90: number, link: string): PredictionRow[] {
-  return raws.map(([hour, yhat, yhat_lower]) => {
-    const pct = Math.round((yhat / p90) * 1000) / 10;
-    const span = yhat - yhat_lower;
-    const real = Math.round(Math.max(0, yhat + (Math.random() * 2 - 1) * span * 0.3) * 10) / 10;
-    return {
-      hour,
-      link,
-      yhat: Math.round(yhat * 10) / 10,
-      yhat_lower: Math.round(yhat_lower * 10) / 10,
-      yhat_upper: Math.round((yhat + span) * 10) / 10,
-      p90,
-      pct_p90: pct,
-      congestion: classify(pct),
-      real,
-    };
-  });
+  const rows: PredictionRow[] = [];
+  let i = 0;
+  for (const date of ALL_DATES) {
+    for (const [hour, yhat, yhat_lower] of raws) {
+      const pct = Math.round((yhat / p90) * 1000) / 10;
+      const span = yhat - yhat_lower;
+      // Deterministic per-day variation using sin
+      const dayIdx = ALL_DATES.indexOf(date);
+      const real = Math.round(Math.max(0, yhat + Math.sin((i + dayIdx) * 0.9) * span * 0.25) * 10) / 10;
+      rows.push({
+        date,
+        hour,
+        link,
+        yhat: Math.round(yhat * 10) / 10,
+        yhat_lower: Math.round(yhat_lower * 10) / 10,
+        yhat_upper: Math.round((yhat + span) * 10) / 10,
+        p90,
+        pct_p90: pct,
+        congestion: classify(pct),
+        real,
+      });
+      i++;
+    }
+  }
+  return rows;
 }
 
 export const prophetPredictions: PredictionRow[] = [

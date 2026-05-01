@@ -18,6 +18,44 @@ import {
   type Device,
 } from "../data/mockData";
 
+export interface TrafficHourlyRow {
+  link: string;
+  date: string;
+  hour: string;
+  inbound_mbps: number;
+  outbound_mbps: number;
+  mcast_in: number;
+  mcast_out: number;
+  discard_in: number;
+  discard_out: number;
+  availability: number;
+}
+
+export interface ForecastSeriesRow {
+  model_name: string;
+  link: string;
+  date: string;
+  hour: string;
+  forecast_mbps: number;
+}
+
+export interface LSTMForecastAlertRow {
+  link: string;
+  direction: string;
+  alert: string;
+  n_hours_congested: number;
+  pct: number;
+  threshold_mbps: number;
+}
+
+export interface LSTMForecastPredictionRow {
+  link: string;
+  date: string;
+  hour: string;
+  direction: string;
+  predicted_mbps: number;
+}
+
 interface DataState {
   lstmAnomalies:        LSTMAnomalyLink[];
   prophetAlerts:        ProphetAlertRow[];
@@ -26,7 +64,11 @@ interface DataState {
   anomalies:            Anomaly[];
   historicalAnomalies:  { date: string; count: number }[];
   devices:              Device[];
-  loading:              boolean;
+  trafficHourly:        TrafficHourlyRow[];
+  forecastSeries:            ForecastSeriesRow[];
+  lstmForecastAlerts:        LSTMForecastAlertRow[];
+  lstmForecastPredictions:   LSTMForecastPredictionRow[];
+  loading:                   boolean;
   error:                string | null;
 }
 
@@ -38,7 +80,11 @@ const defaultState: DataState = {
   anomalies:           defaultAnomalies,
   historicalAnomalies: defaultHistorical,
   devices:             defaultDevices,
-  loading:             false,
+  trafficHourly:       [],
+  forecastSeries:           [],
+  lstmForecastAlerts:       [],
+  lstmForecastPredictions:  [],
+  loading:                  false,
   error:               null,
 };
 
@@ -58,18 +104,26 @@ export function DataProvider({ children }: { children: ReactNode }) {
       api.getAnomalies(),
       api.getHistoricalAnomalies(),
       api.getDevices(),
+      api.getTraffic(),
+      api.getForecastSeries(),
+      api.getLSTMForecastAlerts(),
+      api.getLSTMForecastPredictions(),
     ])
-      .then(([lstm, prophet, preds, ae, anomalies, historical, devices]) => {
+      .then(([lstm, prophet, preds, ae, anomalies, historical, devices, traffic, forecastSeries, lstmForecastAlerts, lstmForecastPredictions]) => {
         setState({
-          lstmAnomalies:       lstm,
-          prophetAlerts:       prophet,
-          predictions:         preds,
-          autoencoderResults:  ae,
-          anomalies:           anomalies.map((a: any) => ({ ...a, id: a.id_str })),
-          historicalAnomalies: historical,
-          devices:             devices.map((d: any) => ({ ...d, lastSeen: d.last_seen })),
-          loading:             false,
-          error:               null,
+          lstmAnomalies:            lstm,
+          prophetAlerts:            prophet,
+          predictions:              preds,
+          autoencoderResults:       ae,
+          anomalies:                anomalies.map((a: any) => ({ ...a, id: a.id_str })),
+          historicalAnomalies:      historical,
+          devices:                  devices.map((d: any) => ({ ...d, lastSeen: d.last_seen })),
+          trafficHourly:            traffic,
+          forecastSeries:           forecastSeries,
+          lstmForecastAlerts:       lstmForecastAlerts,
+          lstmForecastPredictions:  lstmForecastPredictions,
+          loading:                  false,
+          error:                    null,
         });
       })
       .catch((err) => {

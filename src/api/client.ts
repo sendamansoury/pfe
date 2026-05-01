@@ -1,4 +1,4 @@
-const BASE = "http://localhost:8000";
+const BASE = "http://localhost:8001";
 
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`);
@@ -14,4 +14,8 @@ export const api = {
   getAnomalies:            () => get<any[]>("/api/anomalies"),
   getHistoricalAnomalies:  () => get<any[]>("/api/historical-anomalies"),
   getDevices:              () => get<any[]>("/api/devices"),
+  getTraffic:              () => get<any[]>("/api/traffic"),
+  getForecastSeries:            () => get<any[]>("/api/forecast-series"),
+  getLSTMForecastAlerts:        () => get<any[]>("/api/lstm-forecast-alerts"),
+  getLSTMForecastPredictions:   () => get<any[]>("/api/lstm-forecast-predictions"),
 };

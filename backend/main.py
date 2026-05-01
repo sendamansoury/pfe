@@ -67,6 +67,39 @@ def get_traffic(
     return q.all()
 
 
+@app.get("/api/forecast-series", response_model=List[schemas.ForecastSeriesSchema])
+def get_forecast_series(
+    model_name: Optional[str] = Query(None),
+    link: Optional[str] = Query(None),
+    db: Session = Depends(get_db)
+):
+    q = db.query(models.ForecastSeries)
+    if model_name:
+        q = q.filter(models.ForecastSeries.model_name == model_name)
+    if link:
+        q = q.filter(models.ForecastSeries.link == link)
+    return q.all()
+
+
+@app.get("/api/lstm-forecast-alerts", response_model=List[schemas.LSTMForecastAlertSchema])
+def get_lstm_forecast_alerts(db: Session = Depends(get_db)):
+    return db.query(models.LSTMForecastAlert).all()
+
+
+@app.get("/api/lstm-forecast-predictions", response_model=List[schemas.LSTMForecastPredictionSchema])
+def get_lstm_forecast_predictions(
+    link: Optional[str] = Query(None),
+    direction: Optional[str] = Query(None),
+    db: Session = Depends(get_db)
+):
+    q = db.query(models.LSTMForecastPrediction)
+    if link:
+        q = q.filter(models.LSTMForecastPrediction.link == link)
+    if direction:
+        q = q.filter(models.LSTMForecastPrediction.direction == direction)
+    return q.all()
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
