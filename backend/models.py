@@ -1,5 +1,5 @@
 from sqlalchemy import Column, Integer, String, Float, Text
-from database import Base
+from .database import Base
 
 
 class LSTMAnomaly(Base):
@@ -76,6 +76,22 @@ class HistoricalAnomaly(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     date = Column(String)
     count = Column(Integer)
+
+
+class SarimaHistory(Base):
+    __tablename__ = "sarima_history"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    interface = Column(String, nullable=False)
+    timestamp = Column(String)
+    traffic_mbps = Column(Float)
+
+
+class ProphetHistory(Base):
+    __tablename__ = "prophet_history"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    interface = Column(String, nullable=False)
+    timestamp = Column(String)
+    traffic_mbps = Column(Float)
 
 
 class Device(Base):

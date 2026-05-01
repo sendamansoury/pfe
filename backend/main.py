@@ -1,12 +1,15 @@
+from pathlib import Path
+
 from fastapi import FastAPI, Depends, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
-import models
-import schemas
-from database import engine, get_db, Base
-from seed import seed
+from . import models
+from . import schemas
+from .database import engine, get_db, Base
+from .seed import seed
 
 Base.metadata.create_all(bind=engine)
 seed()
@@ -15,10 +18,14 @@ app = FastAPI(title="Network Dashboard API", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:4173"],
+    allow_origins=["http://localhost:5173", "http://localhost:4173", "http://localhost:5174"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+_OUTPUTS = Path(__file__).parent.parent / "outputs"
+if _OUTPUTS.exists():
+    app.mount("/static", StaticFiles(directory=str(_OUTPUTS)), name="static")
 
 
 @app.get("/api/lstm-anomalies", response_model=List[schemas.LSTMAnomalySchema])
@@ -49,6 +56,28 @@ def get_anomalies(db: Session = Depends(get_db)):
 @app.get("/api/historical-anomalies", response_model=List[schemas.HistoricalAnomalySchema])
 def get_historical_anomalies(db: Session = Depends(get_db)):
     return db.query(models.HistoricalAnomaly).all()
+
+
+@app.get("/api/sarima-history", response_model=List[schemas.SarimaHistorySchema])
+def get_sarima_history(
+    interface: Optional[str] = Query(None),
+    db: Session = Depends(get_db)
+):
+    q = db.query(models.SarimaHistory)
+    if interface:
+        q = q.filter(models.SarimaHistory.interface == interface)
+    return q.all()
+
+
+@app.get("/api/prophet-history", response_model=List[schemas.ProphetHistorySchema])
+def get_prophet_history(
+    interface: Optional[str] = Query(None),
+    db: Session = Depends(get_db)
+):
+    q = db.query(models.ProphetHistory)
+    if interface:
+        q = q.filter(models.ProphetHistory.interface == interface)
+    return q.all()
 
 
 @app.get("/api/devices", response_model=List[schemas.DeviceSchema])

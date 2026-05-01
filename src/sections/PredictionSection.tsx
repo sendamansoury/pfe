@@ -404,7 +404,7 @@ export default function PredictionSection() {
         </div>
       </div>
 
-      {/* ── 3. LSTM Cell-25 chart (only for LSTM Forecasting) ─────────────── */}
+      {/* ── 3. LSTM Section-11 — Détection Congestion 1 Jour Prédit ─────────── */}
       {selectedModel === "LSTM Forecasting" && (() => {
         const LC: Record<string, string> = {
           Normal:     "#2ecc71",
