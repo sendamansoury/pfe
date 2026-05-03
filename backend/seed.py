@@ -1,7 +1,10 @@
 """Seed database from real CSV files and ML model outputs."""
 import csv
+import os
 import re
+import subprocess
 import sys
+import textwrap
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
@@ -64,9 +67,10 @@ def open_csv(path: Path):
 
 
 def normalize_link(link: str) -> str:
-    """Normalize 'GAB0012 → GAB0016' or 'GAB_0012→GAB_0016' → 'GAB_0012→GAB_0016'."""
+    """Normalize any arrow format to 'GAB_0012→GAB_0016'."""
     link = link.strip()
-    link = re.sub(r'\s*→\s*', '→', link)
+    link = re.sub(r'\s*->\s*', '→', link)   # ASCII -> to Unicode →
+    link = re.sub(r'\s*→\s*', '→', link)    # normalize spaces around →
     link = re.sub(r'GAB(\d{4})', r'GAB_\1', link)
     return link
 
@@ -462,7 +466,35 @@ def seed_devices(db):
     print("[OK] devices")
 
 
-# ── 9. ARIMA & SARIMA forecast series ────────────────────────────────────────
+# ── 9. SARIMA history ────────────────────────────────────────────────────────
+
+def seed_sarima_history(db):
+    path = BASE / "outputs" / "sarima" / "sarima_history.csv"
+    if not path.exists():
+        print(f"[SKIP] sarima_history.csv not found")
+        return
+    count = 0
+    with open(path, encoding="utf-8", errors="replace", newline="") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            link = normalize_link(row.get("interface", "").strip())
+            ts   = row.get("timestamp", "").strip()
+            direction = row.get("direction", "").strip() or "Inbound"
+            try:
+                traffic = float(row.get("traffic_mbps", 0) or 0)
+            except (ValueError, TypeError):
+                continue
+            db.add(models.SarimaHistory(
+                interface=link,
+                timestamp=ts,
+                direction=direction,
+                traffic_mbps=round(traffic, 6),
+            ))
+            count += 1
+    print(f"[OK] sarima_history ({count} rows)")
+
+
+# ── 10. ARIMA & SARIMA forecast series ───────────────────────────────────────
 
 def seed_forecast_series(db):
     sources = [
@@ -474,25 +506,50 @@ def seed_forecast_series(db):
         if not path.exists():
             print(f"[SKIP] {path.name} not found")
             continue
+        # Bucket rows by (link, direction), then keep only the last 24 (future 24h)
+        buckets: dict = defaultdict(list)
         with open(path, encoding="utf-8", errors="replace", newline="") as f:
             reader = csv.DictReader(f)
             for row in reader:
-                ts_str = row.get("timestamp", "").strip()
-                link   = normalize_link(row.get(link_col, "").strip())
+                ts_str    = row.get("timestamp", "").strip()
+                link      = normalize_link(row.get(link_col, "").strip())
+                direction = row.get("direction", "Inbound").strip() or "Inbound"
                 try:
                     forecast = float(row.get("forecast_mbps", 0) or 0)
-                    dt = datetime.strptime(ts_str, "%Y-%m-%d %H:%M:%S")
+                    dt       = datetime.strptime(ts_str, "%Y-%m-%d %H:%M:%S")
                 except (ValueError, TypeError):
                     continue
+                ci_lo = row.get("ci_lower", "") or ""
+                ci_hi = row.get("ci_upper", "") or ""
+                p90v  = row.get("p90", "") or ""
+                try:
+                    ci_lower = round(float(ci_lo), 6) if ci_lo else None
+                    ci_upper = round(float(ci_hi), 6) if ci_hi else None
+                    p90_val  = round(float(p90v),  6) if p90v  else None
+                except (ValueError, TypeError):
+                    ci_lower = ci_upper = p90_val = None
+                buckets[(link, direction)].append((dt, forecast, ci_lower, ci_upper, p90_val))
+
+        model_count = 0
+        for (link, direction), entries in buckets.items():
+            entries.sort(key=lambda x: x[0])
+            for dt, forecast, ci_lower, ci_upper, p90_val in entries[-24:]:
                 db.add(models.ForecastSeries(
                     model_name=model_name,
                     link=link,
                     date=dt.strftime("%Y-%m-%d"),
                     hour=f"{dt.hour:02d}:00",
                     forecast_mbps=round(forecast, 6),
+                    direction=direction,
+                    ci_lower=ci_lower,
+                    ci_upper=ci_upper,
+                    p90=p90_val,
                 ))
-                total += 1
-    print(f"[OK] forecast_series ({total} rows)")
+                model_count += 1
+        total += model_count
+        print(f"[OK] {model_name} forecast_series ({model_count} rows, future 24h only)")
+
+    print(f"[OK] forecast_series ({total} rows total)")
 
 
 # ── 10. LSTM Forecasting alerts ───────────────────────────────────────────────
@@ -523,31 +580,244 @@ def seed_lstm_forecast_alerts(db):
 
 # ── 11. LSTM Forecasting per-hour predictions ────────────────────────────────
 
-def seed_lstm_forecast_predictions(db):
-    path = BASE / "outputs" / "lstm_forecasting" / "lstm_predictions.csv"
-    if not path.exists():
-        print(f"[SKIP] lstm_predictions.csv not found — re-run LSTM notebook to generate it")
+_TF_PYTHON = r"C:\Users\pc\anaconda3\envs\tf_env\python.exe"
+
+def _auto_generate_lstm_predictions(base_dir: Path) -> None:
+    """Run prediction generation using tf_env Python (has keras installed)."""
+    if not os.path.exists(_TF_PYTHON):
+        print(f"[WARN] tf_env not found at {_TF_PYTHON}")
         return
+
+    script = textwrap.dedent(f"""
+import os, sys, glob, pickle
+import numpy as np
+
+os.environ['TF_CPP_MIN_LOG_LEVEL'] = '3'
+os.environ['TF_ENABLE_ONEDNN_OPTS'] = '0'
+
+BASE_DIR = r'{base_dir}'
+OUT_DIR  = os.path.join(BASE_DIR, 'outputs', 'lstm_forecasting')
+DATA_DIR = os.path.join(BASE_DIR, 'data')
+
+try:
+    import pandas as pd
+    import joblib
+    import keras
+except ImportError as e:
+    print('Missing dep:', e)
+    sys.exit(1)
+
+with open(os.path.join(OUT_DIR, 'lstm_forecast_params.pkl'), 'rb') as f:
+    params = pickle.load(f)
+
+HORIZON         = params['HORIZON']
+LINKS           = params['links_trained']
+SEQ_LENS        = params['seq_lens']
+ACTIVE_FEATURES = params['active_features']
+
+LINK_MAP = {{
+    'GAB_0027toGAB_0016': 'GAB_0027→GAB_0016',
+    'GAB_0016toGAB_0027': 'GAB_0016→GAB_0027',
+    'GAB_0012toGAB_0016': 'GAB_0012→GAB_0016',
+    'GAB_0016toGAB_0012': 'GAB_0016→GAB_0012',
+    'GAB_0012toGAB_0027': 'GAB_0012→GAB_0027',
+    'GAB_0027toGAB_0012': 'GAB_0027→GAB_0012',
+}}
+
+def parse_rate(val):
+    if pd.isna(val): return np.nan
+    s = str(val).strip().strip("'\\"")
+    for sf, m in [('G',1e9),('M',1e6),('K',1e3)]:
+        if s.upper().endswith(sf):
+            try: return float(s[:-1])*m
+            except: return np.nan
+    try: return float(s)
+    except: return np.nan
+
+def detect_skip(path):
+    with open(path, encoding='utf-8-sig', errors='ignore') as f:
+        for i, line in enumerate(f):
+            if 'Collection Time' in line: return i
+    return 6
+
+def add_temp(df):
+    idx = df.index
+    df['hour']        = idx.hour
+    df['day_of_week'] = idx.dayofweek
+    df['day_of_month']= idx.day
+    df['month']       = idx.month
+    df['sin_hour']    = np.sin(2*np.pi*idx.hour/24)
+    df['cos_hour']    = np.cos(2*np.pi*idx.hour/24)
+    df['sin_dow']     = np.sin(2*np.pi*idx.dayofweek/7)
+    df['cos_dow']     = np.cos(2*np.pi*idx.dayofweek/7)
+    df['sin_month']   = np.sin(2*np.pi*idx.month/12)
+    df['cos_month']   = np.cos(2*np.pi*idx.month/12)
+    df['is_weekend']  = (idx.dayofweek>=5).astype(int)
+    df['is_ramadan']  = 0
+    df['is_holiday_tn'] = 0
+    return df
+
+RATE = ['Inbound Rate(bit/s)', 'Outbound Rate(bit/s)']
+MCAST= ['Inbound Multicast Packet Rate(pkt/s)', 'Outbound Multicast Packet Rate(pkt/s)']
+
+csv_files = glob.glob(os.path.join(DATA_DIR, 'GAB_*to*.csv'))
+pred_rows = []
+
+for link in LINKS:
+    safe = link.replace('→', '_to_')
+    csv_path = next((f for f in csv_files if LINK_MAP.get(os.path.splitext(os.path.basename(f))[0]) == link), None)
+    if not csv_path:
+        print(f'  [SKIP] {{link}} no CSV')
+        continue
+    try:
+        skip = detect_skip(csv_path)
+        df = pd.read_csv(csv_path, skiprows=skip, encoding='utf-8-sig', low_memory=False)
+        df.columns = [c.strip().strip("'\\"") for c in df.columns]
+        tc = next((c for c in df.columns if 'Collection Time' in c), None)
+        if not tc: continue
+        df['timestamp'] = pd.to_datetime(df[tc].str.strip("'\\""), errors='coerce')
+        df = df.dropna(subset=['timestamp']).set_index('timestamp').sort_index()
+        for col in RATE:
+            if col in df.columns: df[col] = df[col].apply(parse_rate)
+        for col in MCAST:
+            df[col] = df[col].apply(parse_rate).fillna(0.0) if col in df.columns else 0.0
+        cols = [c for c in RATE+MCAST if c in df.columns]
+        df_1h = df[cols].resample('1h').mean()
+        df_1h = add_temp(df_1h)
+        for col in RATE:
+            if col in df_1h.columns:
+                df_1h[col] = np.log1p(df_1h[col].clip(lower=0))
+        for col in df_1h.columns:
+            df_1h[col] = df_1h[col].interpolate(method='linear', limit=6).fillna(0)
+        active = [f for f in ACTIVE_FEATURES[link] if f in df_1h.columns]
+        X = df_1h[active].values
+        T_all = df_1h.index
+    except Exception as e:
+        print(f'  [ERROR] {{link}} prep: {{e}}')
+        continue
+    try:
+        scaler_path = os.path.join(OUT_DIR, f'scaler_{{safe}}.pkl')
+        scaler = joblib.load(scaler_path)
+        X_sc = scaler.transform(X)
+    except Exception as e:
+        print(f'  [ERROR] {{link}} scaler: {{e}}')
+        continue
+    try:
+        model = keras.models.load_model(os.path.join(OUT_DIR, f'lstm_model_{{safe}}.keras'), compile=False)
+        sl = SEQ_LENS.get(link, 72)
+        pred_sc  = model.predict(X_sc[-sl:].reshape(1, sl, len(active)), verbose=0)[0]
+        pred_raw = scaler.inverse_transform(pred_sc)
+    except Exception as e:
+        print(f'  [ERROR] {{link}} predict: {{e}}')
+        continue
+    T_future = pd.date_range(start=pd.Timestamp(T_all[-1])+pd.Timedelta('1h'), periods=HORIZON, freq='1h')
+    for i, t in enumerate(T_future):
+        for feat in ['Inbound Rate(bit/s)', 'Outbound Rate(bit/s)']:
+            if feat in active:
+                fi  = active.index(feat)
+                val = float(np.expm1(pred_raw[i, fi]) / 1e6)
+                pred_rows.append({{'link':link,'timestamp':str(t),'direction':'Inbound' if 'Inbound' in feat else 'Outbound','predicted_mbps':round(max(val,0),6)}})
+    print(f'  [OK] {{link}}')
+
+out_path = os.path.join(OUT_DIR, 'lstm_predictions.csv')
+pd.DataFrame(pred_rows).to_csv(out_path, index=False)
+print(f'Saved {{len(pred_rows)}} rows -> {{out_path}}')
+""")
+
+    print("[INFO] Generating lstm_predictions.csv via tf_env (this may take ~2min)...")
+    import tempfile
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".py", delete=False, encoding="utf-8"
+        ) as tf:
+            tf.write(script)
+            tmp_path = tf.name
+
+        result = subprocess.run(
+            [_TF_PYTHON, tmp_path],
+            capture_output=True,
+            timeout=300,
+        )
+        stdout = result.stdout.decode("utf-8", errors="replace")
+        stderr = result.stderr.decode("utf-8", errors="replace")
+        for line in stdout.splitlines():
+            print(" ", line)
+        if result.returncode != 0:
+            print("[WARN] Generation errors:", stderr[-500:] if stderr else "none")
+    except Exception as e:
+        print(f"[WARN] Could not auto-generate: {e}")
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+
+
+def seed_lstm_forecast_predictions(db):
+    future_path = BASE / "outputs" / "lstm_forecasting" / "lstm_predictions.csv"
+    hist_path   = BASE / "outputs" / "lstm_forecasting" / "lstm_history.csv"
+
+    if not future_path.exists():
+        _auto_generate_lstm_predictions(BASE)
+    if not future_path.exists():
+        print("[SKIP] lstm_predictions.csv not found — run LSTM_Forecasting_valide.ipynb")
+        return
+
     count = 0
-    with open(path, encoding="utf-8", errors="replace", newline="") as f:
+
+    # ── Historical fitted values (1-step-ahead, generated by Section 13) ─────
+    if hist_path.exists():
+        with open(hist_path, encoding="utf-8", errors="replace", newline="") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                ts_str    = row.get("timestamp", "").strip()
+                link      = normalize_link(row.get("link", "").strip())
+                direction = row.get("direction", "Inbound").strip()
+                try:
+                    pred = float(row.get("predicted_mbps", 0) or 0)
+                    dt   = datetime.strptime(ts_str[:19], "%Y-%m-%d %H:%M:%S")
+                except (ValueError, TypeError):
+                    continue
+                db.add(models.LSTMForecastPrediction(
+                    link=link,
+                    date=dt.strftime("%Y-%m-%d"),
+                    hour=f"{dt.hour:02d}:00",
+                    direction=direction,
+                    predicted_mbps=round(pred, 6),
+                ))
+                count += 1
+        print(f"[OK] lstm_history → {count} historical rows")
+
+    # ── Future 24h forecast (last 24 per link/direction from lstm_predictions) ─
+    buckets: dict = defaultdict(list)
+    with open(future_path, encoding="utf-8", errors="replace", newline="") as f:
         reader = csv.DictReader(f)
         for row in reader:
-            ts_str = row.get("timestamp", "").strip()
-            link   = normalize_link(row.get("link", "").strip())
+            ts_str    = row.get("timestamp", "").strip()
+            link      = normalize_link(row.get("link", "").strip())
+            direction = row.get("direction", "Inbound").strip()
             try:
-                pred  = float(row.get("predicted_mbps", 0) or 0)
-                dt    = datetime.strptime(ts_str[:19], "%Y-%m-%d %H:%M:%S")
+                pred = float(row.get("predicted_mbps", 0) or 0)
+                dt   = datetime.strptime(ts_str[:19], "%Y-%m-%d %H:%M:%S")
             except (ValueError, TypeError):
                 continue
+            buckets[(link, direction)].append((dt, pred))
+
+    future_count = 0
+    for (link, direction), entries in buckets.items():
+        entries.sort(key=lambda x: x[0])
+        for dt, pred in entries[-24:]:
             db.add(models.LSTMForecastPrediction(
                 link=link,
                 date=dt.strftime("%Y-%m-%d"),
                 hour=f"{dt.hour:02d}:00",
-                direction=row.get("direction", "Inbound").strip(),
+                direction=direction,
                 predicted_mbps=round(pred, 6),
             ))
-            count += 1
-    print(f"[OK] lstm_forecast_predictions ({count} rows)")
+            future_count += 1
+
+    count += future_count
+    hist_count = count - future_count
+    print(f"[OK] lstm_forecast_predictions ({count} rows: {hist_count} historical + {future_count} future)")
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
@@ -579,6 +849,7 @@ def seed(reset: bool = False):
     seed_anomaly_events(db)
     seed_historical_anomalies(db)
     seed_devices(db)
+    seed_sarima_history(db)
     seed_forecast_series(db)
     seed_lstm_forecast_alerts(db)
     seed_lstm_forecast_predictions(db)

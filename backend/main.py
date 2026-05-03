@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Depends, Query
@@ -6,15 +7,33 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
-from . import models
-from . import schemas
-from .database import engine, get_db, Base
-from .seed import seed
+try:
+    from . import models
+    from . import schemas
+    from .database import engine, get_db, Base, SessionLocal
+    from .seed import seed
+    from . import watcher as _watcher
+except ImportError:
+    import models  # type: ignore
+    import schemas  # type: ignore
+    from database import engine, get_db, Base, SessionLocal  # type: ignore
+    from seed import seed  # type: ignore
+    import watcher as _watcher  # type: ignore
 
 Base.metadata.create_all(bind=engine)
 seed()
 
-app = FastAPI(title="Network Dashboard API", version="1.0.0")
+_BASE = Path(__file__).parent.parent
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    import seed as seed_mod  # type: ignore
+    _watcher.start_watcher(SessionLocal, models, seed_mod, _BASE)
+    yield
+
+
+app = FastAPI(title="Network Dashboard API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -61,11 +80,14 @@ def get_historical_anomalies(db: Session = Depends(get_db)):
 @app.get("/api/sarima-history", response_model=List[schemas.SarimaHistorySchema])
 def get_sarima_history(
     interface: Optional[str] = Query(None),
+    direction: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
     q = db.query(models.SarimaHistory)
     if interface:
         q = q.filter(models.SarimaHistory.interface == interface)
+    if direction:
+        q = q.filter(models.SarimaHistory.direction == direction)
     return q.all()
 
 
@@ -100,6 +122,7 @@ def get_traffic(
 def get_forecast_series(
     model_name: Optional[str] = Query(None),
     link: Optional[str] = Query(None),
+    direction: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
     q = db.query(models.ForecastSeries)
@@ -107,6 +130,8 @@ def get_forecast_series(
         q = q.filter(models.ForecastSeries.model_name == model_name)
     if link:
         q = q.filter(models.ForecastSeries.link == link)
+    if direction:
+        q = q.filter(models.ForecastSeries.direction == direction)
     return q.all()
 
 
@@ -127,6 +152,11 @@ def get_lstm_forecast_predictions(
     if direction:
         q = q.filter(models.LSTMForecastPrediction.direction == direction)
     return q.all()
+
+
+@app.get("/api/last-updated")
+def last_updated():
+    return {"ts": _watcher.get_last_updated()}
 
 
 @app.get("/health")

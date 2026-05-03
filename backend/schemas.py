@@ -1,3 +1,5 @@
+from typing import Optional
+
 from pydantic import BaseModel
 
 
@@ -112,6 +114,10 @@ class ForecastSeriesSchema(BaseModel):
     date: str
     hour: str
     forecast_mbps: float
+    direction: Optional[str] = None
+    ci_lower: Optional[float] = None
+    ci_upper: Optional[float] = None
+    p90: Optional[float] = None
 
     model_config = {"from_attributes": True}
 
@@ -133,5 +139,22 @@ class LSTMForecastPredictionSchema(BaseModel):
     hour: str
     direction: str
     predicted_mbps: float
+
+    model_config = {"from_attributes": True}
+
+
+class SarimaHistorySchema(BaseModel):
+    interface: str
+    timestamp: str
+    direction: Optional[str] = "Inbound"
+    traffic_mbps: float
+
+    model_config = {"from_attributes": True}
+
+
+class ProphetHistorySchema(BaseModel):
+    interface: str
+    timestamp: str
+    traffic_mbps: float
 
     model_config = {"from_attributes": True}

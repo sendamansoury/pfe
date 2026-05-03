@@ -1,5 +1,8 @@
 from sqlalchemy import Column, Integer, String, Float, Text
-from .database import Base
+try:
+    from .database import Base
+except ImportError:
+    from database import Base
 
 
 class LSTMAnomaly(Base):
@@ -83,6 +86,7 @@ class SarimaHistory(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     interface = Column(String, nullable=False)
     timestamp = Column(String)
+    direction = Column(String, default="Inbound")
     traffic_mbps = Column(Float)
 
 
@@ -130,6 +134,10 @@ class ForecastSeries(Base):
     date = Column(String)
     hour = Column(String)
     forecast_mbps = Column(Float)
+    direction = Column(String)        # "Inbound" | "Outbound"
+    ci_lower = Column(Float, nullable=True)
+    ci_upper = Column(Float, nullable=True)
+    p90 = Column(Float, nullable=True)
 
 
 class LSTMForecastAlert(Base):

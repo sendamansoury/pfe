@@ -1,0 +1,268 @@
+﻿=== CELL 24 ===
+# ══════════════════════════════════════════════════════════════════════
+# 11. 📈 Prédiction + Classification Horaire — Normal / Attention / Alerte / Congestion
+# ══════════════════════════════════════════════════════════════════════
+
+LEVEL_COLORS = {
+    'Normal'     : '#2ecc71',
+    'Attention'  : '#f1c40f',
+    'Alerte'     : '#e67e22',
+    'Congestion' : '#e74c3c',
+}
+
+def classify_hour(val_mbps, p90):
+    if p90 <= 0: return 'Normal'
+    if   val_mbps < p90:        return 'Normal'
+    elif val_mbps < p90 * 1.05: return 'Attention'
+    elif val_mbps < p90 * 1.15: return 'Alerte'
+    else:                        return 'Congestion'
+
+def draw_classification_summary(ax, counts, total=24):
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.axis('off')
+    ax.set_facecolor('#0b1520')
+
+    levels_order = ['Normal', 'Attention', 'Alerte', 'Congestion']
+    x_positions  = [0.08, 0.32, 0.56, 0.80]
+
+    for x_pos, lvl in zip(x_positions, levels_order):
+        count = counts.get(lvl, 0)
+        color = LEVEL_COLORS[lvl]
+
+        # Cercle coloré
+        circle = plt.Circle((x_pos, 0.55), 0.045,
+                             color=color,
+                             transform=ax.transAxes,
+                             clip_on=False)
+        ax.add_patch(circle)
+
+        # Nom du niveau
+        ax.text(x_pos + 0.06, 0.63, lvl,
+                transform=ax.transAxes,
+                fontsize=9, fontweight='bold',
+                color=color, va='center')
+
+        # Compteur heures
+        ax.text(x_pos + 0.06, 0.28, f'{count}h / {total}h',
+                transform=ax.transAxes,
+                fontsize=8.5, color='#c8dce8', va='center')
+
+
+def plot_prediction_classified(link, figsize=(22, 16)):
+    d      = data_per_link[link]
+    active = d['active']
+    model  = lstm_models[link]
+    sl     = d['SEQ_LEN']
+
+    last_seq = d['X_sc'][-sl:].reshape(1, sl, len(active))
+    pred_sc  = model.predict(last_seq, verbose=0)[0]
+    pred_raw = d['scaler'].inverse_transform(pred_sc)
+
+    T_future = pd.date_range(
+        start=pd.Timestamp(d['T_all'][-1]) + pd.Timedelta('1h'),
+        periods=HORIZON, freq='1h'
+    )
+
+    targets = [
+        ('Inbound Rate(bit/s)',  '#00e5ff'),
+        ('Outbound Rate(bit/s)', '#ff6b35'),
+    ]
+    targets = [(f, c) for f, c in targets if f in active]
+    n_feats = len(targets)
+
+    # 3 sous-axes par interface : courbe + barre + cercles
+    height_ratios = []
+    for _ in targets:
+        height_ratios += [4, 1.0, 1.2]
+
+    fig, axes = plt.subplots(
+        n_feats * 3, 1,
+        figsize=figsize,
+        gridspec_kw={'height_ratios': height_ratios, 'hspace': 0.06}
+    )
+    axes = list(axes)
+
+    fig.patch.set_facecolor('#050a0f')
+    fig.suptitle(
+        f'📈 Prédiction 1 Jour — Classification Horaire\n{link}',
+        fontsize=13, fontweight='bold', color='white', y=1.01
+    )
+
+    alerts = {}
+
+    for idx, (feat, line_color) in enumerate(targets):
+        ax_curve  = axes[idx * 3]
+        ax_bar    = axes[idx * 3 + 1]
+        ax_legend = axes[idx * 3 + 2]
+
+        fi = active.index(feat)
+
+        pred_mbps         = np.expm1(pred_raw[:, fi]) / 1e6
+        hist_mbps         = np.expm1(d['X_raw'][:, fi]) / 1e6
+        hist_mbps_nonzero = hist_mbps[hist_mbps > 1e-6]
+
+        if len(hist_mbps_nonzero) == 0:
+            for a in [ax_curve, ax_bar, ax_legend]:
+                a.set_visible(False)
+            continue
+
+        p90 = np.percentile(hist_mbps_nonzero, 90)
+
+        print(f'  [{link}] {feat[:8]}  '
+              f'pred_mean={pred_mbps.mean():.4f}  pred_max={pred_mbps.max():.4f}  '
+              f'P90={p90:.4f} Mbps  ratio_max={pred_mbps.max()/p90:.3f}')
+
+        levels     = [classify_hour(v, p90) for v in pred_mbps]
+        bar_colors = [LEVEL_COLORS[l] for l in levels]
+
+        from collections import Counter
+        counts = Counter(levels)
+        worst  = max(levels, key=lambda l:
+                     ['Normal','Attention','Alerte','Congestion'].index(l))
+
+        alerts[feat] = {
+            'p90_mbps' 
+
+=== CELL 26 ===
+print('═'*70)
+print('    RAPPORT FINAL — LSTM FORECASTING 1 JOUR')
+print('═'*70)
+print(f'  HORIZON  : {HORIZON}h = {HORIZON_DAYS} jours (prédiction directe)')
+print(f'  Liaisons : {len(links_trained)}')
+print()
+
+print('── Paramètres par liaison ──────────────────────────────────────────')
+for link in links_trained:
+    d = data_per_link[link]
+    s = seqs_per_link[link]
+    print(f'  {link:<32}  SEQ={d["SEQ_LEN"]}h ({d["SEQ_LEN"]//24}j)  '
+          f'N_train={len(s["X_tr"])}  N_test={len(s["X_te"])}')
+
+print()
+print('── MAE / RMSE / MAPE (Débits) ──────────────────────────────────────')
+for link in links_trained:
+    for feat in DEBIT_FEATURES:
+        m = eval_results.get(link, {}).get(feat, {})
+        if m:
+            direction = 'IN ' if 'Inbound' in feat else 'OUT'
+            print(f'  {link:<32} [{direction}]  '
+                  f'MAE={m["MAE"]/1e6:.4f}M  '
+                  f'RMSE={m["RMSE"]/1e6:.4f}M  '
+                  f'MAPE={m["MAPE_%"]:.1f}%')
+
+print()
+print('── Alertes Congestion (24h) ────────────────────────────────────────')
+for link, alerts in all_alerts.items():
+    for feat, a in alerts.items():
+        d = 'IN ' if 'Inbound' in feat else 'OUT'
+        if a['alert']:
+            print(f'  ⚠️  {link:<32} [{d}]  '
+                  f'{a["n_hours"]}h congestionnées ({a["pct"]:.0f}%)  '
+                  f'seuil={a["threshold_mbps"]:.1f} Mbps')
+        else:
+            print(f'  ✅  {link:<32} [{d}]  Pas de congestion prédite')
+
+print('\n✅ Rapport terminé')
+
+=== CELL 28 ===
+# ── Sauvegarde résultats LSTM Forecasting ────────────────────────────────────
+
+# Métriques test → CSV
+rows = []
+for link in links_trained:
+    for feat in DEBIT_FEATURES:
+        m = eval_results.get(link, {}).get(feat, {})
+        if m:
+            rows.append({
+                'link'      : link,
+                'feature'   : feat,
+                'MAE_Mbps'  : round(m['MAE']   / 1e6, 4),
+                'RMSE_Mbps' : round(m['RMSE']  / 1e6, 4),
+                'MAPE_%'    : round(m['MAPE_%'],       2),
+            })
+pd.DataFrame(rows).to_csv(
+    os.path.join(OUTPUT_DIR, 'lstm_metrics.csv'), index=False)
+
+# Alertes congestion → CSV  (structure compatible cell 25)
+alert_rows = []
+for link, alerts_link in all_alerts.items():
+    for feat, a in alerts_link.items():
+        counts_a  = a.get('counts', {})
+        n_hours   = counts_a.get('Congestion', 0)
+        pct       = round(n_hours / HORIZON * 100, 2)
+        is_alert  = a.get('worst', 'Normal') != 'Normal'
+        threshold = a.get('p90_mbps', 0)
+        alert_rows.append({
+            'link'              : link,
+            'direction'         : 'Inbound' if 'Inbound' in feat else 'Outbound',
+            'alert'             : str(is_alert),
+            'n_hours_congested' : n_hours,
+            'pct_%'             : pct,
+            'threshold_Mbps'    : threshold,
+        })
+pd.DataFrame(alert_rows).to_csv(
+    os.path.join(OUTPUT_DIR, 'lstm_alerts.csv'), index=False)
+
+# Paramètres globaux → pkl
+lstm_forecast_params = {
+    'HORIZON'              : HORIZON,
+    'RESAMPLE_FREQ'        : RESAMPLE_FREQ,
+    'LSTM_UNITS_1'         : LSTM_UNITS_1,
+    'LSTM_UNITS_2'         : LSTM_UNITS_2,
+    'DROPOUT_RATE'         : DROPOUT_RATE,
+    'EPOCHS'               : EPOCHS,
+    'BATCH_SIZE'           : BATCH_SIZE,
+    'LEARNING_RATE'        : LEARNING_RATE,
+    'TRAIN_RATIO'          : TRAIN_RATIO,
+    'VAL_RATIO'            : VAL_RATIO,
+    'CONGESTION_THRESHOLD' : CONGESTION_THRESHOLD,
+    'links_trained'        : links_trained,
+    'seq_lens'             : {l: data_per_link[l]['SEQ_LEN'] for l in links_trained},
+    'active_features'      : {l: data_per_link[l]['active']  for l in links_trained},
+}
+joblib.dump(lstm_forecast_params,
+            os.path.join(OUTPUT_DIR, 'lstm_forecast_params.pkl'))
+
+# Scalers → pkl
+for link in links_trained:
+    safe = link.replace('→', '_to_').replace(' ', '_')
+    joblib.dump(data_per_link[link]['scaler'],
+                os.path.join(OUTPUT_DIR, f'scaler_{safe}.pkl'))
+
+# Modèles Keras (.keras)
+for link in links_trained:
+    safe = link.replace('→', '_to_').replace(' ', '_')
+    lstm_models[link].save(
+        os.path.join(OUTPUT_DIR, f'lstm_model_{safe}.keras'))
+
+print("✅ LSTM Forecasting — Sauvegarde terminée !")
+
+# ── Récapitulatif ─────────────────────────────────────────────────────────────
+static_files   = ['lstm_metrics.csv', 'lstm_alerts.csv',
+                   'lstm_forecast_params.pkl', 'LSTM_loss_curves.png']
+timeline_files   = sorted(f for f in os.listdir(OUTPUT_DIR) if f.startswith('LSTM_timeline_'))
+congestion_files = sorted(f for f in os.listdir(OUTPUT_DIR) if f.startswith('LSTM_congestion_'))
+model_files      = sorted(f for f in os.listdir(OUTPUT_DIR) if f.startswith('lstm_model_'))
+scaler_files     = sorted(f for f in os.listdir(OUTPUT_DIR) if f.startswith('scaler_'))
+
+folder_name = os.path.basename(OUTPUT_DIR)
+print("=" * 70)
+print("  Fichiers générés — LSTM Forecasting 1 Jour")
+print(f"  Dossier : {OUTPUT_DIR}")
+print("=" * 70)
+for fname in timeline_files + congestion_files + model_files + scaler_files + static_files:
+    exists = "✅" if os.path.exists(os.path.join(OUTPUT_DIR, fname)) else "⬜"
+    print(f"  {exists}  {folder_name}/{fname}")
+print("=" * 70)
+
+# Prédictions horaires → CSV (pour le dashboard)
+pred_rows = []
+for link in links_trained:
+    d_link   = data_per_link[link]
+    active   = d_link['active']
+    m_lstm   = lstm_models[link]
+    sl       = d_link['SEQ_LEN']
+
+    last_seq = d_link['X_sc'][-sl:].reshape
+

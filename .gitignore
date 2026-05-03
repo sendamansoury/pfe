@@ -1,2 +1,31 @@
-node_modules
-node_modules
+# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Build output
+frontend/dist/
+frontend/.vite/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+backend/__pycache__/
+
+# Database (contient données locales)
+backend/network_dashboard.db
+
+# Environment variables
+.env
+frontend/.env
+backend/.env
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+notebooks/.ipynb_checkpoints/
+
+# ML model outputs lourds (optionnel - à décommenter si trop volumineux)
+# outputs/
+# *.h5
+# *.keras
+# *.pkl
