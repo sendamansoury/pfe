@@ -34,6 +34,7 @@ class PredictionSchema(BaseModel):
     date: str
     hour: str
     link: str
+    direction: Optional[str] = None
     yhat: float
     yhat_lower: float
     yhat_upper: float

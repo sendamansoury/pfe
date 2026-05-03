@@ -60,6 +60,29 @@ export interface LSTMForecastPredictionRow {
   predicted_mbps: number;
 }
 
+/** Dérivé des prédictions Prophet locales quand /api/traffic est vide ou indisponible. */
+function trafficHourlyFromPredictions(preds: PredictionRow[]): TrafficHourlyRow[] {
+  return preds.map((p, i) => {
+    const inbound = p.real;
+    const outbound = Math.round(inbound * (0.78 + 0.12 * Math.sin(i * 0.11)) * 100) / 100;
+    const out = Math.max(0, outbound);
+    return {
+      link: p.link,
+      date: p.date,
+      hour: p.hour,
+      inbound_mbps: inbound,
+      outbound_mbps: out,
+      mcast_in: Math.round(Math.max(0, inbound * 0.011 + Math.sin(i * 0.09)) * 10000) / 10000,
+      mcast_out: Math.round(Math.max(0, out * 0.011 + Math.cos(i * 0.09)) * 10000) / 10000,
+      discard_in: Math.round(Math.max(0, 0.15 + (inbound % 2.2) * 0.06) * 10000) / 10000,
+      discard_out: Math.round(Math.max(0, 0.12 + (out % 1.9) * 0.05) * 10000) / 10000,
+      availability: Math.min(100, Math.max(96.5, 99.05 + Math.sin(i * 0.035) * 0.5)),
+    };
+  });
+}
+
+const defaultTrafficHourly = trafficHourlyFromPredictions(defaultPredictions);
+
 interface DataState {
   lstmAnomalies:        LSTMAnomalyLink[];
   prophetAlerts:        ProphetAlertRow[];
@@ -87,7 +110,7 @@ const defaultState: DataState = {
   anomalies:           defaultAnomalies,
   historicalAnomalies: defaultHistorical,
   devices:             defaultDevices,
-  trafficHourly:       [],
+  trafficHourly:       defaultTrafficHourly,
   forecastSeries:           [],
   lstmForecastAlerts:       [],
   lstmForecastPredictions:  [],
@@ -100,6 +123,12 @@ const DataContext = createContext<DataState>(defaultState);
 export function DataProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<DataState>(defaultState);
   const lastTsRef = useRef<string>("");
+  
+  const normalizeLink = (link: string | undefined): string => {
+    if (!link) return "";
+    const nodes = (link.match(/GAB_?\d{4}/g) ?? []).map((node) => node.replace(/^GAB_?/, "GAB_"));
+    return nodes.length >= 2 ? `${nodes[0]}→${nodes[1]}` : link.trim();
+  };
 
   const fetchAll = (silent = false) => {
     if (!silent) setState((s) => ({ ...s, loading: true, error: null }));
@@ -118,24 +147,26 @@ export function DataProvider({ children }: { children: ReactNode }) {
       api.getLSTMForecastPredictions(),
     ])
       .then(([lstm, prophet, preds, ae, anomalies, historical, devices, traffic, forecastSeries, lstmForecastAlerts, lstmForecastPredictions]) => {
+        const trafficRows = (traffic as any[]).map((r: any) => ({ ...r, link: normalizeLink(r.link) }));
         setState({
-          lstmAnomalies:            lstm,
-          prophetAlerts:            prophet,
-          predictions:              preds,
-          autoencoderResults:       ae,
-          anomalies:                anomalies.map((a: any) => ({ ...a, id: a.id_str })),
+          lstmAnomalies:            lstm.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
+          prophetAlerts:            prophet.map((r: any) => ({ ...r, liaison: normalizeLink(r.liaison) })),
+          predictions:              preds.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
+          autoencoderResults:       ae.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
+          anomalies:                anomalies.map((a: any) => ({ ...a, id: a.id_str, interface: normalizeLink(a.interface) })),
           historicalAnomalies:      historical,
           devices:                  devices.map((d: any) => ({ ...d, lastSeen: d.last_seen })),
-          trafficHourly:            traffic,
-          forecastSeries:           forecastSeries,
-          lstmForecastAlerts:       lstmForecastAlerts,
-          lstmForecastPredictions:  lstmForecastPredictions,
+          trafficHourly:            trafficRows.length > 0 ? trafficRows : defaultTrafficHourly,
+          forecastSeries:           forecastSeries.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
+          lstmForecastAlerts:       lstmForecastAlerts.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
+          lstmForecastPredictions:  lstmForecastPredictions.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
           loading:                  false,
           error:                    null,
         });
       })
       .catch((err) => {
         console.warn("API unavailable, using static data:", err.message);
+        console.error("API Error details:", err);
         setState((s) => ({ ...s, loading: false, error: "backend_offline" }));
       });
   };

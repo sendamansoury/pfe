@@ -1,0 +1,13 @@
+              Liaison Direction       Statut  H Normal  H Attention  H Alerte  H Critique Max % P90 Heure Max  MAE (Mbps)  MAPE (%)
+0   GAB_0012→GAB_0016   Inbound     🟢 NORMAL        24            0         0           0      100%     15h00      0.0000       0.0
+1   GAB_0012→GAB_0016  Outbound     🟢 NORMAL        24            0         0           0      100%     15h00      0.0001       0.1
+2   GAB_0012→GAB_0027   Inbound  🟡 ATTENTION        22            2         0           0      104%     22h00    202.7410       8.8
+3   GAB_0012→GAB_0027  Outbound  🟡 ATTENTION        20            4         0           0      107%     20h00     34.5597       9.0
+4   GAB_0016→GAB_0012   Inbound     🟢 NORMAL        24            0         0           0      100%     15h00      0.0001       0.1
+5   GAB_0016→GAB_0012  Outbound     🟢 NORMAL        24            0         0           0      100%     14h00      0.0001       0.1
+6   GAB_0016→GAB_0027   Inbound     🟢 NORMAL        24            0         0           0       89%     22h00     35.1842      12.8
+7   GAB_0016→GAB_0027  Outbound    🚨 URGENCE         9            1         4          10      146%     21h00     25.1873      53.5
+8   GAB_0027→GAB_0012   Inbound  🟡 ATTENTION        21            3         0           0      106%     20h00     34.5522       8.8
+9   GAB_0027→GAB_0012  Outbound  🟡 ATTENTION        22            2         0           0      104%     22h00    203.3281       8.8
+10  GAB_0027→GAB_0016   Inbound     🔴 ALERTE        19            2         3           0      114%     21h00      8.3874      16.3
+11  GAB_0027→GAB_0016  Outbound    🚨 URGENCE        17            3         3           1      123%     22h00     78.5440      31.1

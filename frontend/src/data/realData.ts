@@ -20,9 +20,9 @@ export const lstmAnomaliesPerLink: LSTMAnomalyLink[] = [
 
 export interface ProphetAlertRow {
   liaison: string;
+  direction?: string;
   statut: "ATTENTION" | "ALERTE" | "NORMAL";
   h_normal: number;
-  h_legere: number;
   h_attention: number;
   h_alerte: number;
   h_critique: number;
@@ -33,12 +33,12 @@ export interface ProphetAlertRow {
 }
 
 export const prophetAlertReport: ProphetAlertRow[] = [
-  { liaison: "GAB_0012→GAB_0016", statut: "ATTENTION", h_normal: 15, h_legere: 4,  h_attention: 5, h_alerte: 0, h_critique: 0, max_pct: 82, heure_max: "18h00", mae: 4.1, mape: 15.4 },
-  { liaison: "GAB_0012→GAB_0027", statut: "ALERTE",    h_normal: 14, h_legere: 2,  h_attention: 4, h_alerte: 4, h_critique: 0, max_pct: 91, heure_max: "19h00", mae: 3.3, mape: 13.1 },
-  { liaison: "GAB_0016→GAB_0012", statut: "ALERTE",    h_normal: 14, h_legere: 3,  h_attention: 3, h_alerte: 4, h_critique: 0, max_pct: 90, heure_max: "18h00", mae: 5.0, mape: 17.8 },
-  { liaison: "GAB_0016→GAB_0027", statut: "ALERTE",    h_normal: 12, h_legere: 4,  h_attention: 2, h_alerte: 6, h_critique: 0, max_pct: 93, heure_max: "17h00", mae: 4.0, mape: 20.8 },
-  { liaison: "GAB_0027→GAB_0012", statut: "ALERTE",    h_normal: 12, h_legere: 4,  h_attention: 2, h_alerte: 6, h_critique: 0, max_pct: 93, heure_max: "18h00", mae: 5.4, mape: 19.5 },
-  { liaison: "GAB_0027→GAB_0016", statut: "ATTENTION", h_normal: 16, h_legere: 4,  h_attention: 4, h_alerte: 0, h_critique: 0, max_pct: 80, heure_max: "17h00", mae: 3.5, mape: 20.9 },
+  { liaison: "GAB_0012→GAB_0016", statut: "ATTENTION", h_normal: 15, h_attention: 5, h_alerte: 0, h_critique: 0, max_pct: 82, heure_max: "18h00", mae: 4.1, mape: 15.4 },
+  { liaison: "GAB_0012→GAB_0027", statut: "ALERTE",    h_normal: 14, h_attention: 4, h_alerte: 4, h_critique: 0, max_pct: 91, heure_max: "19h00", mae: 3.3, mape: 13.1 },
+  { liaison: "GAB_0016→GAB_0012", statut: "ALERTE",    h_normal: 14, h_attention: 3, h_alerte: 4, h_critique: 0, max_pct: 90, heure_max: "18h00", mae: 5.0, mape: 17.8 },
+  { liaison: "GAB_0016→GAB_0027", statut: "ALERTE",    h_normal: 12, h_attention: 2, h_alerte: 6, h_critique: 0, max_pct: 93, heure_max: "17h00", mae: 4.0, mape: 20.8 },
+  { liaison: "GAB_0027→GAB_0012", statut: "ALERTE",    h_normal: 12, h_attention: 2, h_alerte: 6, h_critique: 0, max_pct: 93, heure_max: "18h00", mae: 5.4, mape: 19.5 },
+  { liaison: "GAB_0027→GAB_0016", statut: "ATTENTION", h_normal: 16, h_attention: 4, h_alerte: 0, h_critique: 0, max_pct: 80, heure_max: "17h00", mae: 3.5, mape: 20.9 },
 ];
 
 export type CongestionLevel = "Normal" | "Légère" | "Attention" | "Alerte" | "Critique";
@@ -47,6 +47,7 @@ export interface PredictionRow {
   date: string;
   hour: string;
   link: string;
+  direction?: string;
   yhat: number;
   yhat_lower: number;
   yhat_upper: number;

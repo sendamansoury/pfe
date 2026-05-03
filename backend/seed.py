@@ -1,5 +1,6 @@
 """Seed database from real CSV files and ML model outputs."""
 import csv
+import json
 import os
 import re
 import subprocess
@@ -68,11 +69,11 @@ def open_csv(path: Path):
 
 def normalize_link(link: str) -> str:
     """Normalize any arrow format to 'GAB_0012→GAB_0016'."""
-    link = link.strip()
-    link = re.sub(r'\s*->\s*', '→', link)   # ASCII -> to Unicode →
-    link = re.sub(r'\s*→\s*', '→', link)    # normalize spaces around →
-    link = re.sub(r'GAB(\d{4})', r'GAB_\1', link)
-    return link
+    # Find all GAB node numbers
+    nodes = re.findall(r'GAB_?(\d{4})', link.upper())
+    if len(nodes) >= 2:
+        return f"GAB_{nodes[0]}→GAB_{nodes[1]}"
+    return link.strip()
 
 
 # ── 1. LSTM anomalies ─────────────────────────────────────────────────────────
@@ -99,7 +100,7 @@ def seed_lstm_anomalies(db):
 # ── 2. Prophet alerts ─────────────────────────────────────────────────────────
 
 def seed_prophet_alerts(db):
-    path = BASE / "prophet_rapport_alertes.csv"
+    path = BASE / "notebooks" / "outputs" / "prophet" / "prophet_rapport_alertes.csv"
     if not path.exists():
         print(f"[SKIP] {path.name} not found")
         return
@@ -110,7 +111,7 @@ def seed_prophet_alerts(db):
                 liaison=row["Liaison"].strip(),
                 statut=parse_statut(row["Statut"]),
                 h_normal=int(row["H Normal"]),
-                h_legere=int(row["H Légère"]),
+                h_legere=int(row.get("H Légère") or row.get("H Legere") or 0),
                 h_attention=int(row["H Attention"]),
                 h_alerte=int(row["H Alerte"]),
                 h_critique=int(row["H Critique"]),
@@ -124,6 +125,49 @@ def seed_prophet_alerts(db):
 
 # ── 3. Real hourly traffic from ae_results.csv (ML feature output) ───────────
 
+def _hourly_from_api_traffic_json() -> dict:
+    """
+    Fallback: api_traffic.json at project root — same row shape as GET /api/traffic
+    (export snapshot when CSV pipeline is not available).
+    """
+    json_path = BASE / "api_traffic.json"
+    if not json_path.exists():
+        return {}
+    try:
+        with open(json_path, encoding="utf-8") as f:
+            rows = json.load(f)
+    except (json.JSONDecodeError, OSError) as e:
+        print(f"[WARN] api_traffic.json unreadable: {e}")
+        return {}
+    if not isinstance(rows, list):
+        return {}
+    result: dict = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        link = normalize_link(str(row.get("link", "")).strip())
+        date = str(row.get("date", "")).strip()
+        hour = str(row.get("hour", "")).strip()
+        if not link or not date or not hour:
+            continue
+        key = (link, date, hour)
+        try:
+            result[key] = {
+                "inbound_mbps": round(float(row.get("inbound_mbps") or 0), 6),
+                "outbound_mbps": round(float(row.get("outbound_mbps") or 0), 6),
+                "mcast_in": round(float(row.get("mcast_in") or 0), 4),
+                "mcast_out": round(float(row.get("mcast_out") or 0), 4),
+                "discard_in": round(float(row.get("discard_in") or 0), 4),
+                "discard_out": round(float(row.get("discard_out") or 0), 4),
+                "availability": round(float(row.get("availability") or 100), 2),
+            }
+        except (TypeError, ValueError):
+            continue
+    if result:
+        print(f"[OK] hourly traffic from api_traffic.json ({len(result)} rows)")
+    return result
+
+
 def compute_hourly_traffic() -> dict:
     """
     Reads real network features from ae_results.csv (autoencoder pipeline output).
@@ -131,55 +175,67 @@ def compute_hourly_traffic() -> dict:
     in_traffic / out_traffic are in bps → converted to Mbps.
     mcast_in / mcast_out and discard_in / discard_out are in pkt/s.
     availability is in %.
+
+    If the CSV is missing or yields no rows, loads the same data from api_traffic.json.
     """
     path = BASE / "outputs" / "autoencoder" / "ae_results.csv"
-    if not path.exists():
-        print(f"[WARN] ae_results.csv not found, skipping traffic")
-        return {}
+    result: dict = {}
 
-    buckets: dict = defaultdict(lambda: defaultdict(list))
+    if path.exists():
+        buckets: dict = defaultdict(lambda: defaultdict(list))
 
-    with open(path, encoding="utf-8", errors="replace", newline="") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            ts_str = row.get("timestamp", "").strip()
-            if not ts_str:
-                continue
-            try:
-                ts = datetime.strptime(ts_str, "%Y-%m-%d %H:%M:%S")
-            except ValueError:
-                continue
-            date_str = ts.strftime("%Y-%m-%d")
-            hour_str = f"{ts.hour:02d}:00"
-            link = row.get("link", "").strip()
-            if not link:
-                continue
+        with open(path, encoding="utf-8", errors="replace", newline="") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                ts_str = row.get("timestamp", "").strip()
+                if not ts_str:
+                    continue
+                try:
+                    ts = datetime.strptime(ts_str, "%Y-%m-%d %H:%M:%S")
+                except ValueError:
+                    continue
+                date_str = ts.strftime("%Y-%m-%d")
+                hour_str = f"{ts.hour:02d}:00"
+                link = normalize_link(row.get("link", "").strip())
+                if not link:
+                    continue
 
-            key = (link, date_str, hour_str)
-            try:
-                buckets[key]["in_bps"].append(float(row.get("in_traffic") or 0))
-                buckets[key]["out_bps"].append(float(row.get("out_traffic") or 0))
-                buckets[key]["mc_in"].append(float(row.get("mcast_in") or 0))
-                buckets[key]["mc_out"].append(float(row.get("mcast_out") or 0))
-                buckets[key]["disc_in"].append(float(row.get("discard_in") or 0))
-                buckets[key]["disc_out"].append(float(row.get("discard_out") or 0))
-                buckets[key]["avail"].append(float(row.get("availability") or 100))
-            except (ValueError, TypeError):
-                continue
+                key = (link, date_str, hour_str)
+                try:
+                    buckets[key]["in_bps"].append(float(row.get("in_traffic") or 0))
+                    buckets[key]["out_bps"].append(float(row.get("out_traffic") or 0))
+                    buckets[key]["mc_in"].append(float(row.get("mcast_in") or 0))
+                    buckets[key]["mc_out"].append(float(row.get("mcast_out") or 0))
+                    buckets[key]["disc_in"].append(float(row.get("discard_in") or 0))
+                    buckets[key]["disc_out"].append(float(row.get("discard_out") or 0))
+                    buckets[key]["avail"].append(float(row.get("availability") or 100))
+                except (ValueError, TypeError):
+                    continue
 
-    result = {}
-    for (link, date, hour), vals in buckets.items():
-        avg = lambda lst: round(sum(lst) / len(lst), 6) if lst else 0.0
-        result[(link, date, hour)] = {
-            "inbound_mbps":  bits_to_mbps(avg(vals["in_bps"])),
-            "outbound_mbps": bits_to_mbps(avg(vals["out_bps"])),
-            "mcast_in":      round(avg(vals["mc_in"]), 4),
-            "mcast_out":     round(avg(vals["mc_out"]), 4),
-            "discard_in":    round(avg(vals["disc_in"]), 4),
-            "discard_out":   round(avg(vals["disc_out"]), 4),
-            "availability":  round(avg(vals["avail"]), 2),
-        }
-    return result
+        for (link, date, hour), vals in buckets.items():
+            avg = lambda lst: round(sum(lst) / len(lst), 6) if lst else 0.0
+            result[(link, date, hour)] = {
+                "inbound_mbps":  bits_to_mbps(avg(vals["in_bps"])),
+                "outbound_mbps": bits_to_mbps(avg(vals["out_bps"])),
+                "mcast_in":      round(avg(vals["mc_in"]), 4),
+                "mcast_out":     round(avg(vals["mc_out"]), 4),
+                "discard_in":    round(avg(vals["disc_in"]), 4),
+                "discard_out":   round(avg(vals["disc_out"]), 4),
+                "availability":  round(avg(vals["avail"]), 2),
+            }
+
+    if result:
+        return result
+
+    fallback = _hourly_from_api_traffic_json()
+    if fallback:
+        return fallback
+
+    print(
+        "[WARN] no hourly traffic: ae_results.csv missing or empty, "
+        "and api_traffic.json missing or empty"
+    )
+    return {}
 
 
 def seed_traffic_hourly(db, hourly: dict):
@@ -204,7 +260,7 @@ def seed_predictions(db, hourly: dict):
     'real' field = yhat with deterministic variation (sin-based)
     """
     import math
-    path = BASE / "prophet_predictions_24h.csv"
+    path = BASE / "notebooks" / "outputs" / "prophet" / "prophet_predictions_24h.csv"
     if not path.exists():
         print(f"[SKIP] {path.name} not found")
         return
@@ -224,10 +280,12 @@ def seed_predictions(db, hourly: dict):
             except ValueError:
                 continue
             hour_str = f"{ts.hour:02d}:00"
-            link = row["link"].strip()
+            link = normalize_link(row["link"].strip())
+            direction = row.get("direction", "Inbound").strip()
             base_preds.append({
                 "hour": hour_str,
                 "link": link,
+                "direction": direction,
                 "yhat": float(row["yhat_mbps"]),
                 "yhat_lower": float(row["yhat_lower"]),
                 "yhat_upper": float(row["yhat_upper"]),
@@ -249,6 +307,7 @@ def seed_predictions(db, hourly: dict):
                 date=date_str,
                 hour=bp["hour"],
                 link=bp["link"],
+                direction=bp["direction"],
                 yhat=round(yhat, 2),
                 yhat_lower=round(bp["yhat_lower"], 2),
                 yhat_upper=round(bp["yhat_upper"], 2),
@@ -364,7 +423,7 @@ def seed_anomaly_events(db):
                     continue
 
                 ts    = row.get("timestamp", "").strip()
-                link  = row.get("link", "").strip()
+                link  = normalize_link(row.get("link", "").strip())
                 score_str = row.get(src["score_col"], "0").strip()
                 sev   = row.get(src["severity_col"], "Faible").strip()
                 atype = row.get(src["type_col"], "Anomalie").strip()
@@ -565,7 +624,7 @@ def seed_lstm_forecast_alerts(db):
         for row in reader:
             try:
                 db.add(models.LSTMForecastAlert(
-                    link=row["link"].strip(),
+                    link=normalize_link(row["link"].strip()),
                     direction=row["direction"].strip(),
                     alert=row["alert"].strip(),
                     n_hours_congested=int(float(row.get("n_hours_congested", 0) or 0)),

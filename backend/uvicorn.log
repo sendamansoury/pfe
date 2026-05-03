@@ -1,1 +1,124 @@
 Database already seeded (use reset=True to reseed).
+Database already seeded (use reset=True to reseed).
+Database already seeded (use reset=True to reseed).
+[WATCH] Watching outputs/ + project root for CSV changes...
+Database already seeded (use reset=True to reseed).
+[WATCH] Watching outputs/ + project root for CSV changes...
+[WATCH] anomalies_detectees_par_lien.csv changed — reseeding...
+[OK] lstm_anomalies
+[WATCH] lstm_anomalies refreshed
+Database already seeded (use reset=True to reseed).
+[WATCH] Watching outputs/ + project root for CSV changes...
+[WATCH] arima_results.csv changed — reseeding...
+[WATCH] ae_results.csv changed — reseeding...
+[WATCH] anomalies_ae.csv changed — reseeding...
+[WATCH] anomalies_if.csv changed — reseeding...
+[WATCH] lstm_alerts.csv changed — reseeding...
+[WATCH] anomalies_lstm.csv changed — reseeding...
+[WATCH] lstm_predictions.csv changed — reseeding...
+[OK] lstm_forecast_alerts (12 rows)
+[OK] lstm_forecast_alerts (12 rows)
+[OK] lstm_forecast_predictions (288 rows: 0 historical + 288 future)
+[OK] lstm_forecast_predictions (288 rows: 0 historical + 288 future)
+[WATCH] sarima_history.csv changed — reseeding...
+[OK] ARIMA forecast_series (288 rows, future 24h only)
+[WATCH] sarima_results.csv changed — reseeding...
+[WATCH] lstm_forecast_alerts + lstm_forecast_predictions refreshed
+[OK] anomaly_events (317 rows)
+[WATCH] anomalies_zscore.csv changed — reseeding...
+[OK] SARIMA forecast_series (288 rows, future 24h only)
+[OK] forecast_series (576 rows total)
+[WATCH] arima_results.csv changed — reseeding...
+[WATCH] anomalies_if.csv changed — reseeding...
+[WATCH] ae_results.csv changed — reseeding...
+[WATCH] anomalies_ae.csv changed — reseeding...
+[WATCH] anomalies_lstm.csv changed — reseeding...
+[OK] sarima_history (3414 rows)
+[OK] historical_anomalies (13 days)
+[WATCH] lstm_alerts.csv changed — reseeding...
+[OK] ARIMA forecast_series (288 rows, future 24h only)
+[WATCH] lstm_predictions.csv changed — reseeding...
+[WATCH ERROR] anomalies: (sqlite3.OperationalError) database is locked
+[SQL: DELETE FROM anomaly_events]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+[OK] SARIMA forecast_series (288 rows, future 24h only)
+[OK] forecast_series (576 rows total)
+[OK] ARIMA forecast_series (288 rows, future 24h only)
+[OK] anomaly_events (317 rows)
+[OK] lstm_forecast_alerts (12 rows)
+[OK] anomaly_events (317 rows)
+[WATCH ERROR] forecast: (sqlite3.OperationalError) database is locked
+[SQL: DELETE FROM forecast_series]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+[WATCH] sarima_history.csv changed — reseeding...
+[OK] sarima_history (3414 rows)
+[WATCH] sarima_results.csv changed — reseeding...
+[OK] lstm_forecast_predictions (288 rows: 0 historical + 288 future)
+[WATCH ERROR] anomalies: (sqlite3.OperationalError) database is locked
+[SQL: DELETE FROM anomaly_events]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+[OK] SARIMA forecast_series (288 rows, future 24h only)
+[OK] forecast_series (576 rows total)
+[WATCH ERROR] autoencoder: (sqlite3.OperationalError) database is locked
+[SQL: DELETE FROM traffic_hourly]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+[WATCH ERROR] autoencoder: (sqlite3.OperationalError) database is locked
+[SQL: DELETE FROM traffic_hourly]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+[WATCH] anomalies_zscore.csv changed — reseeding...
+[OK] sarima_history (3414 rows)
+[OK] historical_anomalies (13 days)
+[OK] historical_anomalies (13 days)
+[WATCH ERROR] lstm_forecast: (sqlite3.OperationalError) database is locked
+[SQL: DELETE FROM lstm_forecast_alerts]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+[WATCH ERROR] forecast: (sqlite3.OperationalError) database is locked
+[SQL: DELETE FROM forecast_series]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+[WATCH ERROR] forecast: (sqlite3.OperationalError) database is locked
+[SQL: DELETE FROM forecast_series]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+[WATCH ERROR] anomalies: (sqlite3.OperationalError) database is locked
+[SQL: DELETE FROM anomaly_events]
+(Background on this error at: https://sqlalche.me/e/20/e3q8)
+[OK] traffic_hourly (1707 rows)
+[OK] autoencoder_results
+[WATCH] forecast_series + sarima_history refreshed
+[OK] anomaly_events (317 rows)
+[OK] historical_anomalies (13 days)
+[OK] traffic_hourly (1707 rows)
+[OK] autoencoder_results
+[OK] anomaly_events (317 rows)
+[OK] historical_anomalies (13 days)
+[WATCH] anomalies_detectees_par_lien.csv changed — reseeding...
+[OK] lstm_anomalies
+[WATCH] lstm_anomalies refreshed
+[WATCH] anomalies_ae.csv changed — reseeding...
+[WATCH] anomalies_lstm.csv changed — reseeding...
+[WATCH] anomalies_if.csv changed — reseeding...
+[WATCH] anomalies_zscore.csv changed — reseeding...
+[OK] anomaly_events (317 rows)
+[OK] anomaly_events (317 rows)
+[OK] historical_anomalies (13 days)
+[OK] anomaly_events (317 rows)
+[OK] historical_anomalies (13 days)
+[OK] historical_anomalies (13 days)
+[WATCH] ae_results.csv changed — reseeding...
+[WATCH] anomaly_events + historical_anomalies refreshed
+[WATCH] anomaly_events + historical_anomalies refreshed
+[OK] traffic_hourly (1707 rows)
+[OK] autoencoder_results
+[OK] anomaly_events (317 rows)
+[OK] historical_anomalies (13 days)
+[OK] traffic_hourly (1707 rows)
+[OK] autoencoder_results
+[OK] anomaly_events (317 rows)
+[OK] historical_anomalies (13 days)
+Database already seeded (use reset=True to reseed).
+[WATCH] Watching outputs/ + project root for CSV changes...
+Database already seeded (use reset=True to reseed).
+[WATCH] Watching outputs/ + project root for CSV changes...
+Database already seeded (use reset=True to reseed).
+[WATCH] Watching outputs/ + project root for CSV changes...
+Database already seeded (use reset=True to reseed).
+[WATCH] Watching outputs/ + project root for CSV changes...

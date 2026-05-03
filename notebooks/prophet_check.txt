@@ -1,0 +1,40 @@
+# ══════════════════════════════════════════════════════════════════
+# 10. EXPORT FINAL — CSV + RAPPORT TEXTE
+# ══════════════════════════════════════════════════════════════════
+
+# Export CSV des prédictions détaillées
+all_fc_rows = []
+for link in LINKS:
+    fc  = results[link]['fc_future'].copy()
+    p90 = results[link]['p90']
+    fc['link']       = link
+    fc['p90_mbps']   = p90
+    fc['yhat_mbps']  = fc['yhat']
+    fc['pct_p90']    = (fc['ratio_p90'] * 100).round(1)
+    all_fc_rows.append(
+        fc[['ds','link','yhat_mbps','yhat_lower','yhat_upper',
+            'p90_mbps','pct_p90','congestion']]
+    )
+
+df_export = pd.concat(all_fc_rows, ignore_index=True)
+df_export.to_csv('outputs/prophet/prophet_predictions_24h.csv', index=False)
+df_alerts.to_csv('outputs/prophet/prophet_rapport_alertes.csv', index=False)
+
+history_rows = []
+for link in LINKS:
+    hist = results[link]["grp_h"].copy()
+    hist["link"] = link
+    history_rows.append(hist[["ds", "link", "y"]])
+
+df_history = pd.concat(history_rows, ignore_index=True)
+df_history.columns = ["ds", "link", "traffic_mbps"]
+df_history.to_csv("outputs/prophet/prophet_history.csv", index=False)
+
+print("✅ Exports terminés :")
+print("   📈 prophet_predictions_24h.csv   — prédictions détaillées")
+print("   📋 prophet_rapport_alertes.csv   — tableau récapitulatif")
+print(f"   🖼️  {OUTPUT_DIR}/                 — toutes les visualisations")
+print()
+print("🎉 Pipeline complet — Prophet Congestion 24h — DONE !")
+print(f"   {len(LINKS)} liaisons  |  {HISTORY_DAYS}j historique  |  {FORECAST_HOURS}h prévision")
+print(f"   {len(TEMPORAL_FEATURES)} features temporelles  |  5 niveaux de congestion")

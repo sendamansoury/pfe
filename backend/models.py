@@ -38,6 +38,7 @@ class Prediction(Base):
     date = Column(String)         # "2026-03-19"
     hour = Column(String)
     link = Column(String)
+    direction = Column(String)    # "Inbound" | "Outbound"
     yhat = Column(Float)
     yhat_lower = Column(Float)
     yhat_upper = Column(Float)
