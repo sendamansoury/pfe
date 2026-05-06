@@ -43,6 +43,13 @@ export interface ForecastSeriesRow {
   p90?: number | null;
 }
 
+export interface ProphetHistoryRow {
+  interface: string;
+  timestamp: string;
+  direction?: string;
+  traffic_mbps: number;
+}
+
 export interface LSTMForecastAlertRow {
   link: string;
   direction: string;
@@ -92,6 +99,7 @@ interface DataState {
   historicalAnomalies:  { date: string; count: number }[];
   devices:              Device[];
   trafficHourly:        TrafficHourlyRow[];
+  prophetHistory:            ProphetHistoryRow[];
   forecastSeries:            ForecastSeriesRow[];
   lstmForecastAlerts:        LSTMForecastAlertRow[];
   lstmForecastPredictions:   LSTMForecastPredictionRow[];
@@ -111,6 +119,7 @@ const defaultState: DataState = {
   historicalAnomalies: defaultHistorical,
   devices:             defaultDevices,
   trafficHourly:       defaultTrafficHourly,
+  prophetHistory:           [],
   forecastSeries:           [],
   lstmForecastAlerts:       [],
   lstmForecastPredictions:  [],
@@ -123,6 +132,7 @@ const DataContext = createContext<DataState>(defaultState);
 export function DataProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<DataState>(defaultState);
   const lastTsRef = useRef<string>("");
+  const hadErrorRef = useRef(false);
   
   const normalizeLink = (link: string | undefined): string => {
     if (!link) return "";
@@ -142,11 +152,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
       api.getHistoricalAnomalies(),
       api.getDevices(),
       api.getTraffic(),
+      api.getProphetHistory(),
       api.getForecastSeries(),
       api.getLSTMForecastAlerts(),
       api.getLSTMForecastPredictions(),
     ])
-      .then(([lstm, prophet, preds, ae, anomalies, historical, devices, traffic, forecastSeries, lstmForecastAlerts, lstmForecastPredictions]) => {
+      .then(([lstm, prophet, preds, ae, anomalies, historical, devices, traffic, prophetHistory, forecastSeries, lstmForecastAlerts, lstmForecastPredictions]) => {
         const trafficRows = (traffic as any[]).map((r: any) => ({ ...r, link: normalizeLink(r.link) }));
         setState({
           lstmAnomalies:            lstm.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
@@ -157,7 +168,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
           historicalAnomalies:      historical,
           devices:                  devices.map((d: any) => ({ ...d, lastSeen: d.last_seen })),
           trafficHourly:            trafficRows.length > 0 ? trafficRows : defaultTrafficHourly,
-          forecastSeries:           forecastSeries.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
+          prophetHistory:           prophetHistory.map((r: any) => ({ ...r, interface: normalizeLink(r.interface) })),
+          forecastSeries:           (() => {
+            const normalized = (forecastSeries as any[]).map((r: any) => ({ ...r, link: normalizeLink(r.link) }));
+            const seen = new Map<string, any>();
+            normalized.forEach(r => {
+              const key = `${r.model_name}|${r.link}|${r.date}|${r.hour}|${r.direction ?? ""}`;
+              if (!seen.has(key)) seen.set(key, r);
+            });
+            return Array.from(seen.values());
+          })(),
           lstmForecastAlerts:       lstmForecastAlerts.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
           lstmForecastPredictions:  lstmForecastPredictions.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
           loading:                  false,
@@ -167,6 +187,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       .catch((err) => {
         console.warn("API unavailable, using static data:", err.message);
         console.error("API Error details:", err);
+        hadErrorRef.current = true;
         setState((s) => ({ ...s, loading: false, error: "backend_offline" }));
       });
   };
@@ -184,9 +205,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const id = setInterval(async () => {
       try {
         const { ts } = await api.getLastUpdated();
-        if (ts !== lastTsRef.current) {
-          if (lastTsRef.current) fetchAll(true);
+        if (ts !== lastTsRef.current || hadErrorRef.current) {
+          if (lastTsRef.current || hadErrorRef.current) fetchAll(true);
           lastTsRef.current = ts;
+          hadErrorRef.current = false;
         }
       } catch {
         // backend offline — ignore silently

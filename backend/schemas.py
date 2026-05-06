@@ -156,6 +156,7 @@ class SarimaHistorySchema(BaseModel):
 class ProphetHistorySchema(BaseModel):
     interface: str
     timestamp: str
+    direction: Optional[str] = "Inbound"
     traffic_mbps: float
 
     model_config = {"from_attributes": True}

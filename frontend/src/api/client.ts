@@ -15,6 +15,7 @@ export const api = {
   getHistoricalAnomalies:  () => get<any[]>("/api/historical-anomalies"),
   getDevices:              () => get<any[]>("/api/devices"),
   getTraffic:              () => get<any[]>("/api/traffic"),
+  getProphetHistory:       () => get<any[]>("/api/prophet-history"),
   getForecastSeries:            () => get<any[]>("/api/forecast-series"),
   getLSTMForecastAlerts:        () => get<any[]>("/api/lstm-forecast-alerts"),
   getLSTMForecastPredictions:   () => get<any[]>("/api/lstm-forecast-predictions"),

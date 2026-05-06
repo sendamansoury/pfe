@@ -65,14 +65,16 @@ export default function TrafficSection() {
 
   const status = LINK_STATUS[selectedLink];
 
-  const tickInterval = allDates.length > 1 ? Math.max(1, Math.floor(chartData.length / allDates.length) - 1) : 0;
+  // One tick label per day — first data point of each date
+  const axisTicks = useMemo(() => {
+    const seen = new Set<string>();
+    return chartData.filter(r => {
+      if (!seen.has(r.date)) { seen.add(r.date); return true; }
+      return false;
+    }).map(r => r.label);
+  }, [chartData]);
 
-  const tickFormatter = (value: string) => {
-    if (value.endsWith("07:00") || value.endsWith("08:00") || value.endsWith("00:00")) {
-      return value.substring(0, 5);
-    }
-    return "";
-  };
+  const tickFormatter = (value: string) => value.slice(0, 5);
 
   const periodLabel = allDates.length > 0
     ? `${shortDate(allDates[0])} → ${shortDate(allDates[allDates.length - 1])} (${allDates.length} jours)`
@@ -119,11 +121,11 @@ export default function TrafficSection() {
         <ResponsiveContainer width="100%" height={280}>
           <LineChart data={chartData} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#1a1a1a" vertical={false} />
-            <XAxis dataKey="label" tick={{ fill: "#444", fontSize: 9 }} axisLine={false} tickLine={false} interval={tickInterval} tickFormatter={tickFormatter} />
+            <XAxis dataKey="label" tick={{ fill: "#444", fontSize: 9 }} axisLine={false} tickLine={false} ticks={axisTicks} tickFormatter={tickFormatter} />
             <YAxis tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} unit=" M" />
             <Tooltip content={<CustomTooltip unit="Mbps" />} />
-            <Line type="monotone" dataKey="inbound_mbps"  stroke="#6366f1" strokeWidth={1.5} dot={false} name="Traffic IN"  activeDot={{ r: 3, fill: "#6366f1" }} />
-            <Line type="monotone" dataKey="outbound_mbps" stroke="#22c55e" strokeWidth={1.5} dot={false} name="Traffic OUT" activeDot={{ r: 3, fill: "#22c55e" }} />
+            <Line type="linear" dataKey="inbound_mbps"  stroke="#6366f1" strokeWidth={1.5} dot={false} name="Traffic IN"  activeDot={{ r: 3, fill: "#6366f1" }} />
+            <Line type="linear" dataKey="outbound_mbps" stroke="#22c55e" strokeWidth={1.5} dot={false} name="Traffic OUT" activeDot={{ r: 3, fill: "#22c55e" }} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -136,11 +138,11 @@ export default function TrafficSection() {
         <ResponsiveContainer width="100%" height={220}>
           <LineChart data={chartData} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#1a1a1a" vertical={false} />
-            <XAxis dataKey="label" tick={{ fill: "#444", fontSize: 9 }} axisLine={false} tickLine={false} interval={tickInterval} tickFormatter={tickFormatter} />
+            <XAxis dataKey="label" tick={{ fill: "#444", fontSize: 9 }} axisLine={false} tickLine={false} ticks={axisTicks} tickFormatter={tickFormatter} />
             <YAxis tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} unit=" p/s" />
             <Tooltip content={<CustomTooltip unit="pkt/s" />} />
-            <Line type="monotone" dataKey="mcast_in"  stroke={ORANGE} strokeWidth={1.5} dot={false} name="Multicast IN"  activeDot={{ r: 3, fill: ORANGE }} />
-            <Line type="monotone" dataKey="mcast_out" stroke="#22c55e" strokeWidth={1.5} dot={false} name="Multicast OUT" activeDot={{ r: 3, fill: "#22c55e" }} />
+            <Line type="linear" dataKey="mcast_in"  stroke={ORANGE} strokeWidth={1.5} dot={false} name="Multicast IN"  activeDot={{ r: 3, fill: ORANGE }} />
+            <Line type="linear" dataKey="mcast_out" stroke="#22c55e" strokeWidth={1.5} dot={false} name="Multicast OUT" activeDot={{ r: 3, fill: "#22c55e" }} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -168,11 +170,11 @@ export default function TrafficSection() {
         <ResponsiveContainer width="100%" height={220}>
           <LineChart data={chartData} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#1a1a1a" vertical={false} />
-            <XAxis dataKey="label" tick={{ fill: "#444", fontSize: 9 }} axisLine={false} tickLine={false} interval={tickInterval} tickFormatter={tickFormatter} />
+            <XAxis dataKey="label" tick={{ fill: "#444", fontSize: 9 }} axisLine={false} tickLine={false} ticks={axisTicks} tickFormatter={tickFormatter} />
             <YAxis tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} unit=" p/s" />
             <Tooltip content={<CustomTooltip unit="pkt/s" />} />
-            <Line type="monotone" dataKey="discard_in"  stroke="#f43f5e" strokeWidth={1.5} dot={false} name="Discarded IN"  activeDot={{ r: 3, fill: "#f43f5e" }} />
-            <Line type="monotone" dataKey="discard_out" stroke="#a855f7" strokeWidth={1.5} dot={false} name="Discarded OUT" activeDot={{ r: 3, fill: "#a855f7" }} />
+            <Line type="linear" dataKey="discard_in"  stroke="#f43f5e" strokeWidth={1.5} dot={false} name="Discarded IN"  activeDot={{ r: 3, fill: "#f43f5e" }} />
+            <Line type="linear" dataKey="discard_out" stroke="#a855f7" strokeWidth={1.5} dot={false} name="Discarded OUT" activeDot={{ r: 3, fill: "#a855f7" }} />
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -185,10 +187,10 @@ export default function TrafficSection() {
         <ResponsiveContainer width="100%" height={200}>
           <LineChart data={chartData} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#1a1a1a" vertical={false} />
-            <XAxis dataKey="label" tick={{ fill: "#444", fontSize: 9 }} axisLine={false} tickLine={false} interval={tickInterval} tickFormatter={tickFormatter} />
+            <XAxis dataKey="label" tick={{ fill: "#444", fontSize: 9 }} axisLine={false} tickLine={false} ticks={axisTicks} tickFormatter={tickFormatter} />
             <YAxis tick={{ fill: "#444", fontSize: 10 }} axisLine={false} tickLine={false} unit="%" domain={availDomain} />
             <Tooltip content={<CustomTooltip unit="%" />} />
-            <Line type="monotone" dataKey="availability" stroke="#06b6d4" strokeWidth={1.5} dot={false} name="Disponibilité" activeDot={{ r: 3, fill: "#06b6d4" }} />
+            <Line type="linear" dataKey="availability" stroke="#06b6d4" strokeWidth={1.5} dot={false} name="Disponibilité" activeDot={{ r: 3, fill: "#06b6d4" }} />
           </LineChart>
         </ResponsiveContainer>
       </div>

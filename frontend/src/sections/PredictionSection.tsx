@@ -4,7 +4,7 @@ import {
 } from "lucide-react";
 import {
   XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, ReferenceLine, BarChart, Bar, Cell, LabelList, LineChart, Line,
+  ResponsiveContainer, ReferenceLine, BarChart, Bar, Cell, LabelList,
 } from "recharts";
 import { ALL_LINKS, type LinkName } from "../data/realData";
 import { useData, type LSTMForecastPredictionRow } from "../context/DataContext";
@@ -110,10 +110,10 @@ function shortLabel(date: string, hour: string): string {
 type ForecastModel = "Prophet" | "LSTM Forecasting" | "ARIMA" | "SARIMA";
 
 const MODEL_CONFIGS = [
-  { id: "Prophet" as ForecastModel,          desc: "Décomposition additive saisonnière", color: "#f97316", icon: TrendingUp, date: null },
-  { id: "LSTM Forecasting" as ForecastModel, desc: "Réseau récurrent seq2seq",           color: "#8b5cf6", icon: Activity,   date: null },
   { id: "ARIMA" as ForecastModel,            desc: "AutoRégressif Intégré MA",           color: "#22c55e", icon: BarChart2,  date: "24h prévues" },
   { id: "SARIMA" as ForecastModel,           desc: "ARIMA avec composante saisonnière",  color: "#06b6d4", icon: Waves,      date: "24h prévues" },
+  { id: "Prophet" as ForecastModel,          desc: "Décomposition additive saisonnière", color: "#f97316", icon: TrendingUp, date: null },
+  { id: "LSTM Forecasting" as ForecastModel, desc: "Réseau récurrent seq2seq",           color: "#8b5cf6", icon: Activity,   date: null },
 ];
 
 // ─── Tooltip ─────────────────────────────────────────────────────────────────
@@ -166,7 +166,7 @@ function CongBar({ level, hours, total }: { level: CongLevel; hours: number; tot
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function PredictionSection() {
-  const { predictions, prophetAlerts, trafficHourly, forecastSeries, lstmForecastAlerts, lstmForecastPredictions, loading, refresh } = useData();
+  const { predictions, prophetAlerts, trafficHourly, prophetHistory, forecastSeries, lstmForecastAlerts, lstmForecastPredictions, loading, refresh } = useData();
 
   const [selectedModel, setSelectedModel] = useState<ForecastModel>("Prophet");
   const [selectedLink, setSelectedLink] = useState<LinkName>("GAB_0012→GAB_0016");
@@ -227,10 +227,21 @@ export default function PredictionSection() {
 
   const chartData = useMemo(() => {
     if (selectedModel === "Prophet") {
-      const realMap = new Map(
-        trafficHourly
-          .filter((r) => sameLink(r.link, selectedLink))
-          .map((r) => [`${r.date}_${r.hour}`, r])
+      const historyInMap = new Map(
+        prophetHistory
+          .filter((r) => sameLink(r.interface, selectedLink) && (r.direction === "Inbound" || !r.direction))
+          .map((r) => {
+            const ts = r.timestamp.replace("T", " ");
+            return [`${ts.slice(0, 10)}_${ts.slice(11, 16)}`, Number(r.traffic_mbps)] as const;
+          })
+      );
+      const historyOutMap = new Map(
+        prophetHistory
+          .filter((r) => sameLink(r.interface, selectedLink) && r.direction === "Outbound")
+          .map((r) => {
+            const ts = r.timestamp.replace("T", " ");
+            return [`${ts.slice(0, 10)}_${ts.slice(11, 16)}`, Number(r.traffic_mbps)] as const;
+          })
       );
       const predInMap = new Map(
         predictions
@@ -242,10 +253,15 @@ export default function PredictionSection() {
           .filter((r) => sameLink(r.link, selectedLink) && r.direction === "Outbound")
           .map((r) => [`${r.date}_${r.hour}`, r])
       );
-      const allKeys = [...new Set([...realMap.keys(), ...predInMap.keys(), ...predOutMap.keys()])].sort();
+      const trafficMap = new Map(
+        trafficHourly
+          .filter((r) => sameLink(r.link, selectedLink))
+          .map((r) => [`${r.date}_${r.hour}`, r])
+      );
+      const allKeys = [...new Set([...historyInMap.keys(), ...historyOutMap.keys(), ...predInMap.keys(), ...predOutMap.keys(), ...trafficMap.keys()])].sort();
 
       return allKeys.map((key) => {
-        const real = realMap.get(key);
+        const traffic = trafficMap.get(key);
         const pIn = predInMap.get(key);
         const pOut = predOutMap.get(key);
         const sep = key.indexOf("_");
@@ -254,8 +270,8 @@ export default function PredictionSection() {
 
         return {
           label: shortLabel(date, hour),
-          real_in: real?.inbound_mbps ?? null,
-          real_out: real?.outbound_mbps ?? null,
+          real_in: historyInMap.get(key) ?? traffic?.inbound_mbps ?? null,
+          real_out: historyOutMap.get(key) ?? traffic?.outbound_mbps ?? null,
           predicted_in: pIn ? Number(pIn.yhat) : null,
           predicted_out: pOut ? Number(pOut.yhat) : null,
           band_in_hi: pIn ? Number(pIn.yhat_upper) : null,
@@ -341,7 +357,7 @@ export default function PredictionSection() {
         predicted_out: pOut?.predicted_mbps ?? null,
       };
     });
-  }, [selectedModel, selectedLink, predictions, trafficHourly, forecastSeries, lstmForecastPredictions]);
+  }, [selectedModel, selectedLink, predictions, trafficHourly, prophetHistory, forecastSeries, lstmForecastPredictions]);
 
   // ── Prophet P90 par direction (must be before congDist) ─────────────────────
 
@@ -588,160 +604,6 @@ export default function PredictionSection() {
         </div>
       </div>
 
-      {/* ── 3. Prophet — Inbound / Outbound (deux courbes) ─────────────────── */}
-      {selectedModel === "Prophet" && (() => {
-        const maxIn = chartData.length
-          ? Math.max(
-              ...chartData.flatMap((r: any) => [r.real_in, r.predicted_in].filter((v) => v != null) as number[]),
-              0.001
-            )
-          : 0.001;
-        const maxOut = chartData.length
-          ? Math.max(
-              ...chartData.flatMap((r: any) => [r.real_out, r.predicted_out].filter((v) => v != null) as number[]),
-              0.001
-            )
-          : 0.001;
-
-        const prophetLinePanel = (
-          title: string,
-          accent: string,
-          maxY: number,
-          realKey: "real_in" | "real_out",
-          predKey: "predicted_in" | "predicted_out",
-          p90Line: number,
-        ) => (
-          <div className="rounded-2xl p-4" style={{ background: "#161B22", border: "1px solid #30363d" }}>
-            <div className="mb-3">
-              <p className="text-sm font-bold" style={{ color: accent }}>{title}</p>
-              <p className="text-xs mt-0.5" style={{ color: "#5a7a92" }}>{chartData.length} points · réel vs prédit</p>
-            </div>
-            <ResponsiveContainer width="100%" height={260}>
-              <LineChart data={chartData} margin={{ top: 12, right: 28, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#21262D" vertical={false} />
-                <XAxis dataKey="label" tick={{ fill: "#5a7a92", fontSize: 8 }} axisLine={false} tickLine={false} minTickGap={30} />
-                <YAxis domain={[0, Math.ceil(maxY * 1.08 * 100) / 100]} tick={{ fill: "#5a7a92", fontSize: 8 }} axisLine={false} tickLine={false} width={68} tickFormatter={(v: number) => v.toFixed(2)} />
-                <Tooltip content={<ChartTooltip />} cursor={{ stroke: "#ffffff20" }} />
-                <Line type="monotone" dataKey={realKey} name="Réel" stroke="#6366f1" strokeWidth={1.5} dot={false} connectNulls />
-                <Line type="monotone" dataKey={predKey} name="Prédit" stroke={accent} strokeWidth={2.4} dot={false} connectNulls />
-                {p90Line > 0 && (
-                  <ReferenceLine y={p90Line} stroke="#ef4444" strokeDasharray="4 4" strokeWidth={1.5}
-                    label={{ value: `P90 (${p90Line.toFixed(2)})`, fill: "#ef4444", fontSize: 10, position: "insideTopRight" }} />
-                )}
-              </LineChart>
-            </ResponsiveContainer>
-            <div className="flex flex-wrap items-center gap-4 mt-3 justify-end">
-              {[
-                ["Réel", "#6366f1"],
-                ["Prédit", accent],
-              ].map(([label, color]) => (
-                <span key={`${title}-${label}`} className="inline-flex items-center gap-1.5 text-xs" style={{ color }}>
-                  <span style={{ width: 18, height: 2, background: color, display: "inline-block" }} />
-                  {label}
-                </span>
-              ))}
-            </div>
-          </div>
-        );
-
-        return (
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            {prophetLinePanel(
-              `Prophet · Inbound · ${selectedLink}`,
-              "#00D4FF",
-              maxIn,
-              "real_in",
-              "predicted_in",
-              prophetP90In,
-            )}
-            {prophetLinePanel(
-              `Prophet · Outbound · ${selectedLink}`,
-              "#FF6B35",
-              maxOut,
-              "real_out",
-              "predicted_out",
-              prophetP90Out,
-            )}
-          </div>
-        );
-      })()}
-
-      {/* ── 3a. Évaluation trafic IN / OUT séparées (ARIMA / SARIMA / LSTM) ── */}
-      {selectedModel !== "Prophet" && (() => {
-        const maxIn = chartData.length
-          ? Math.max(
-              ...chartData.flatMap((r: any) => [r.real_in, r.predicted_in].filter((v) => v != null) as number[]),
-              0.001
-            )
-          : 0.001;
-        const maxOut = chartData.length
-          ? Math.max(
-              ...chartData.flatMap((r: any) => [r.real_out, r.predicted_out].filter((v) => v != null) as number[]),
-              0.001
-            )
-          : 0.001;
-
-        const thrInLine = selectedModel === "LSTM Forecasting" ? (lstmThrIn ?? 0) : arimaThresholdIn;
-        const thrOutLine = selectedModel === "LSTM Forecasting" ? (lstmThrOut ?? 0) : arimaThresholdOut;
-
-        const evoPanel = (
-          dirLabel: "Inbound" | "Outbound",
-          accent: string,
-          maxY: number,
-          realKey: "real_in" | "real_out",
-          predKey: "predicted_in" | "predicted_out",
-          p90Line: number,
-        ) => (
-          <div className="rounded-2xl p-4" style={{ background: "#161B22", border: "1px solid #30363d" }}>
-            <div className="mb-3">
-              <p className="text-sm font-bold" style={{ color: accent }}>
-                {selectedModel} · {dirLabel} · {selectedLink}
-              </p>
-              <p className="text-xs mt-0.5" style={{ color: "#5a7a92" }}>Réel vs prédiction (Mbps)</p>
-            </div>
-            <ResponsiveContainer width="100%" height={260}>
-              <LineChart data={chartData} margin={{ top: 12, right: 28, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#21262D" vertical={false} />
-                <XAxis dataKey="label" tick={{ fill: "#5a7a92", fontSize: 8 }} axisLine={false} tickLine={false} minTickGap={30} />
-                <YAxis domain={[0, Math.ceil(maxY * 1.08 * 100) / 100]} tick={{ fill: "#5a7a92", fontSize: 8 }} axisLine={false} tickLine={false} width={68} tickFormatter={(v: number) => v.toFixed(2)} />
-                <Tooltip content={<ChartTooltip />} cursor={{ stroke: "#ffffff20" }} />
-                <Line type="monotone" dataKey={realKey} name={`Réel ${dirLabel}`} stroke="#6366f1" strokeWidth={1.5} dot={false} connectNulls />
-                <Line type="monotone" dataKey={predKey} name={`Prédit ${dirLabel}`} stroke={accent} strokeWidth={2.4} dot={false} connectNulls />
-                {p90Line > 0 && (
-                  <ReferenceLine y={p90Line} stroke={accent} strokeDasharray="4 4" strokeOpacity={0.55}
-                    label={{ value: `P90`, fill: accent, fontSize: 8 }} />
-                )}
-              </LineChart>
-            </ResponsiveContainer>
-            <div className="flex flex-wrap items-center gap-4 mt-3 justify-end">
-              {[
-                ["Réel", "#6366f1"],
-                ["Prédit", accent],
-              ].map(([label, color]) => (
-                <span key={`${dirLabel}-${label}`} className="inline-flex items-center gap-1.5 text-xs" style={{ color }}>
-                  <span style={{ width: 18, height: 2, background: color, display: "inline-block" }} />
-                  {label}
-                </span>
-              ))}
-            </div>
-          </div>
-        );
-
-        return (
-          <div className="space-y-3">
-            <div className="rounded-xl px-4 py-2" style={{ background: "#0d1117", border: "1px solid #30363d" }}>
-              <p className="text-xs font-semibold" style={{ color: "#5a7a92" }}>
-                Évaluation du trafic — une courbe par direction · {selectedModel}
-              </p>
-            </div>
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-              {evoPanel("Inbound", "#00D4FF", maxIn, "real_in", "predicted_in", thrInLine)}
-              {evoPanel("Outbound", "#FF6B35", maxOut, "real_out", "predicted_out", thrOutLine)}
-            </div>
-          </div>
-        );
-      })()}
-
       {/* ── 3b. Prophet — Timeline Congestion bar chart ──────────────── */}
       {selectedModel === "Prophet" && (() => {
         const LC: Record<string, string> = {
@@ -762,9 +624,8 @@ export default function PredictionSection() {
         return (
           <div className="space-y-3">
             <div className="rounded-xl px-4 py-3" style={{ background: "#0d1117", border: "1px solid #30363d" }}>
-              <p className="text-sm font-bold" style={{ color: "#f97316" }}>Timeline de Congestion Prédite — 24 Dernières Heures · Prophet</p>
+              <p className="text-sm font-bold" style={{ color: "#f97316" }}>Timeline de Congestion Prédite — 24 prochaines heures · Prophet</p>
               <p className="text-xs mt-0.5" style={{ color: "#555" }}>📅 {fcDate} · {selectedLink}</p>
-              <p className="text-xs mt-2" style={{ color: "#5a7a92" }}>Inbound en haut · Outbound en dessous</p>
             </div>
             
             <div className="flex flex-col gap-12 w-full">
@@ -856,7 +717,7 @@ export default function PredictionSection() {
         return (
           <div className="space-y-3">
             <div className="rounded-xl px-4 py-3" style={{ background: "#0d1117", border: "1px solid #30363d" }}>
-              <p className="text-sm font-bold" style={{ color: selectedModel === "SARIMA" ? "#06b6d4" : "#22c55e" }}>Timeline de Congestion Prédite — 24 Heures · {selectedModel}</p>
+              <p className="text-sm font-bold" style={{ color: selectedModel === "SARIMA" ? "#06b6d4" : "#22c55e" }}>Timeline de Congestion Prédite — 24 prochaines heures · {selectedModel}</p>
               <p className="text-xs mt-0.5" style={{ color: "#555" }}>📅 {fcDate} · {selectedLink}</p>
             </div>
             {dirs.map(({ dir, predKey, p90Thr }) => {
@@ -928,14 +789,12 @@ export default function PredictionSection() {
           .sort((a, b) => a.date.localeCompare(b.date) || a.hour.localeCompare(b.hour));
         const fc24 = fcRows.filter(r => r.direction === "Inbound").slice(-24);
         const fcDate = fc24.length
-          ? `${fc24[0].date.slice(5)} ${fc24[0].hour} → ${fc24[fc24.length - 1].date.slice(5)} ${fc24[fc24.length - 1].hour}`
+          ? `${fc24[0].date.slice(5).replace("-", "/")} → ${fc24[fc24.length - 1].date.slice(5).replace("-", "/")}`
           : "";
         return (
           <div className="space-y-3">
             <div className="rounded-xl px-4 py-3" style={{ background: "#0d1117", border: "1px solid #30363d" }}>
-              <p className="text-sm font-bold" style={{ color: "#8b5cf6" }}>
-                Timeline de Congestion Prédite — 24 prochaines heures · LSTM Forecasting
-              </p>
+              <p className="text-sm font-bold" style={{ color: "#8b5cf6" }}>Timeline de Congestion Prédite — 24 prochaines heures · LSTM Forecasting</p>
               <p className="text-xs mt-0.5" style={{ color: "#5a7a92" }}>📅 {fcDate} &nbsp;·&nbsp; {selectedLink}</p>
             </div>
             {dirs.map(({ dir, p90Thr }) => {

@@ -96,6 +96,7 @@ class ProphetHistory(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     interface = Column(String, nullable=False)
     timestamp = Column(String)
+    direction = Column(String, default="Inbound")
     traffic_mbps = Column(Float)
 
 

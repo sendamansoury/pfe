@@ -186,11 +186,11 @@ export default function HistorySection() {
                     </td>
                     <td className="py-3.5 pr-4">
                       <span className={`text-xs font-medium ${
-                        ano.severity === "critical" ? "text-red-400" :
-                        ano.severity === "high" ? "text-orange-400" :
-                        ano.severity === "medium" ? "text-amber-400" : "text-blue-400"
+                        ano.severity === "Critique" ? "text-red-400" :
+                        ano.severity === "Modere"   ? "text-orange-400" :
+                        ano.severity === "Faible"   ? "text-amber-400" : "text-blue-400"
                       }`}>
-                        {ano.severity === "critical" ? "Critique" : ano.severity === "high" ? "Élevé" : ano.severity === "medium" ? "Moyen" : "Faible"}
+                        {ano.severity === "Critique" ? "Critique" : ano.severity === "Modere" ? "Modéré" : ano.severity === "Faible" ? "Faible" : (ano.severity ?? "Normal")}
                       </span>
                     </td>
                     <td className="py-3.5 pr-4">

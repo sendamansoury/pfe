@@ -10,18 +10,22 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-from database import Base, SessionLocal, engine
-import models
+try:
+    from .database import Base, SessionLocal, engine
+    from . import models
+except ImportError:
+    from database import Base, SessionLocal, engine  # type: ignore
+    import models  # type: ignore
 
 BASE = Path(__file__).parent.parent  # project root
 
 LINK_FILES = {
-    "GAB_0012→GAB_0016": BASE / "GAB_0012toGAB_0016.csv",
-    "GAB_0012→GAB_0027": BASE / "GAB_0012toGAB_0027.csv",
-    "GAB_0016→GAB_0012": BASE / "GAB_0016toGAB_0012.csv",
-    "GAB_0016→GAB_0027": BASE / "GAB_0016toGAB_0027.csv",
-    "GAB_0027→GAB_0012": BASE / "GAB_0027toGAB_0012.csv",
-    "GAB_0027→GAB_0016": BASE / "GAB_0027toGAB_0016.csv",
+    "GAB_0012→GAB_0016": BASE / "data" / "GAB_0012toGAB_0016.csv",
+    "GAB_0012→GAB_0027": BASE / "data" / "GAB_0012toGAB_0027.csv",
+    "GAB_0016→GAB_0012": BASE / "data" / "GAB_0016toGAB_0012.csv",
+    "GAB_0016→GAB_0027": BASE / "data" / "GAB_0016toGAB_0027.csv",
+    "GAB_0027→GAB_0012": BASE / "data" / "GAB_0027toGAB_0012.csv",
+    "GAB_0027→GAB_0016": BASE / "data" / "GAB_0027toGAB_0016.csv",
 }
 
 
@@ -49,11 +53,87 @@ def bits_to_mbps(bits: float) -> float:
 
 
 def severity_map(s: str) -> str:
+    """Legacy mapper kept for other callers — not used for anomaly severity."""
     s = s.strip().lower()
     if "critique" in s:   return "critical"
     if "modéré" in s or "modere" in s: return "high"
     if "faible" in s:     return "medium"
     return "low"
+
+
+def _safe_float(v) -> float:
+    try:
+        return float(v or 0)
+    except (ValueError, TypeError):
+        return 0.0
+
+
+def variation_severity(in_pct: float, out_pct: float) -> str:
+    """Severity derived from % variation — returns French labels matching notebooks."""
+    variation = max(abs(in_pct), abs(out_pct))
+    if variation < 10:  return "Faible"
+    if variation < 30:  return "Modere"
+    return "Critique"
+
+
+# Z-Score-specific types that cannot be re-derived from variation alone
+_ZSCORE_SPECIAL = {"Bruit Z-Score", "Perte Paquets"}
+
+
+def correct_anomaly_type(raw_type: str, in_pct: float, out_pct: float,
+                         is_congested: bool = False, signed: bool = False) -> str:
+    """Re-classify anomaly type from ACTUAL variation magnitude.
+
+    signed=True  → AE/LSTM/IF path: in_pct/out_pct are signed (actual-mean)/mean.
+                   Direction comes from sign; magnitude from absolute value.
+                   Notebook direction is unreliable for these models.
+    signed=False → Z-Score path: in_pct/out_pct are UNSIGNED (from CSV columns).
+                   Direction comes from notebook type string (reliable for Z-Score).
+    """
+    t = raw_type.strip()
+
+    # Z-Score-specific labels that can't be re-derived from variation alone
+    if t in _ZSCORE_SPECIAL:
+        return t
+
+    # Congestion always wins over direction/level
+    if is_congested:
+        return "Congestion"
+
+    # Determine severity level from the actual variation magnitude
+    var_max = max(abs(in_pct), abs(out_pct))
+    if var_max >= 30:
+        suf_pic, suf_chute, suf_anom = "Critique", "Critique", "Critique"
+    elif var_max >= 10:
+        suf_pic, suf_chute, suf_anom = "Modere",   "Moderee",  "Moderee"
+    else:
+        suf_pic, suf_chute, suf_anom = "Mineur",   "Mineure",  "Mineure"
+
+    if signed:
+        # AE/LSTM/IF: direction from sign of (actual - mean)/mean — notebook unreliable
+        dom = in_pct if abs(in_pct) >= abs(out_pct) else out_pct
+        return f"Pic {suf_pic}" if dom > 0 else f"Chute {suf_chute}"
+
+    # Z-Score: direction from notebook type string (reliable)
+    tl = t.lower()
+    if "pic"      in tl: return f"Pic {suf_pic}"
+    if "chute"    in tl: return f"Chute {suf_chute}"
+    if "anomalie" in tl: return f"Anomalie {suf_anom}"
+
+    # Fallback: use signed in_pct/out_pct for direction
+    dom = in_pct if abs(in_pct) >= abs(out_pct) else out_pct
+    return f"Pic {suf_pic}" if dom > 0 else f"Chute {suf_chute}"
+
+
+def severity_from_type(atype: str, in_pct: float = 0, out_pct: float = 0) -> str:
+    """Derive French severity from anomaly type, matching notebook classification logic."""
+    if "Critique" in atype or atype in ("Congestion", "Perte Paquets"):
+        return "Critique"
+    if "Moderee" in atype or "Modere" in atype:
+        return "Modere"
+    if "Mineure" in atype or "Mineur" in atype:
+        return "Faible"
+    return variation_severity(in_pct, out_pct)
 
 
 def parse_statut(s: str) -> str:
@@ -251,73 +331,56 @@ def seed_traffic_hourly(db, hourly: dict):
 
 # ── 4. Predictions from prophet CSV + real traffic ────────────────────────────
 
-def seed_predictions(db, hourly: dict):
+def seed_predictions(db):
     """
-    Predictions from prophet_predictions_24h.csv (real model output).
-    The CSV has 24h of predictions per link (single day forecast).
-    We replicate predictions across all dates found in the traffic data,
-    adding small per-day variation so each day has unique values.
-    'real' field = yhat with deterministic variation (sin-based)
+    Predictions from prophet_predictions_24h.csv — stores only the actual
+    future 24-hour forecast rows with their real dates from the CSV.
+    Same pattern as seed_forecast_series() for ARIMA/SARIMA.
     """
-    import math
     path = BASE / "notebooks" / "outputs" / "prophet" / "prophet_predictions_24h.csv"
     if not path.exists():
         print(f"[SKIP] {path.name} not found")
         return
 
-    # Collect all unique dates from hourly traffic data
-    all_dates = sorted(set(date for (_, date, _) in hourly.keys()))
-    if not all_dates:
-        all_dates = ["2026-03-19"]
-
-    # Read base predictions (24h template per link)
-    base_preds = []
+    buckets: dict = defaultdict(list)
     with open_csv(path) as f:
         reader = csv.DictReader(f)
         for row in reader:
             try:
                 ts = datetime.strptime(row["ds"].strip(), "%Y-%m-%d %H:%M:%S")
-            except ValueError:
+                yhat       = float(row["yhat_mbps"])
+                yhat_lower = float(row["yhat_lower"])
+                yhat_upper = float(row["yhat_upper"])
+                p90        = float(row["p90_mbps"])
+                pct_p90    = float(row["pct_p90"])
+            except (ValueError, KeyError):
                 continue
-            hour_str = f"{ts.hour:02d}:00"
-            link = normalize_link(row["link"].strip())
-            direction = row.get("direction", "Inbound").strip()
-            base_preds.append({
-                "hour": hour_str,
-                "link": link,
-                "direction": direction,
-                "yhat": float(row["yhat_mbps"]),
-                "yhat_lower": float(row["yhat_lower"]),
-                "yhat_upper": float(row["yhat_upper"]),
-                "p90": float(row["p90_mbps"]),
-                "pct_p90": float(row["pct_p90"]),
-                "congestion": row["congestion"].strip(),
-            })
+            link      = normalize_link(row["link"].strip())
+            direction = row.get("direction", "Inbound").strip() or "Inbound"
+            congestion = row.get("congestion", "Normal").strip()
+            buckets[(link, direction)].append(
+                (ts, yhat, yhat_lower, yhat_upper, p90, pct_p90, congestion)
+            )
 
-    i = 0
-    for date_str in all_dates:
-        for bp in base_preds:
-            yhat = bp["yhat"]
-            span = yhat - bp["yhat_lower"]
-            # Deterministic per-day variation using date index + hour
-            day_idx = all_dates.index(date_str)
-            real_val = round(max(0, yhat + math.sin((i + day_idx) * 0.9) * span * 0.25), 2)
-
+    count = 0
+    for (link, direction), entries in buckets.items():
+        entries.sort(key=lambda x: x[0])
+        for dt, yhat, yhat_lower, yhat_upper, p90, pct_p90, congestion in entries[-24:]:
             db.add(models.Prediction(
-                date=date_str,
-                hour=bp["hour"],
-                link=bp["link"],
-                direction=bp["direction"],
-                yhat=round(yhat, 2),
-                yhat_lower=round(bp["yhat_lower"], 2),
-                yhat_upper=round(bp["yhat_upper"], 2),
-                p90=round(bp["p90"], 2),
-                pct_p90=round(bp["pct_p90"], 1),
-                congestion=bp["congestion"],
-                real=real_val,
+                date=dt.strftime("%Y-%m-%d"),
+                hour=f"{dt.hour:02d}:00",
+                link=link,
+                direction=direction,
+                yhat=round(yhat, 6),
+                yhat_lower=round(yhat_lower, 6),
+                yhat_upper=round(yhat_upper, 6),
+                p90=round(p90, 6),
+                pct_p90=round(pct_p90, 1),
+                congestion=congestion,
+                real=round(yhat, 6),
             ))
-            i += 1
-    print(f"[OK] predictions ({i} rows across {len(all_dates)} days)")
+            count += 1
+    print(f"[OK] predictions ({count} rows, future 24h only)")
 
 
 # ── 5. Autoencoder results from outputs/autoencoder/ ─────────────────────────
@@ -372,93 +435,164 @@ def seed_autoencoder_results(db):
 # ── 6. Real anomaly events from all model CSVs ───────────────────────────────
 
 def seed_anomaly_events(db):
+    # Per-source config: how to read traffic values and change-pct columns.
+    # in_col / out_col  : raw traffic (bits for IF/AE/LSTM, bits/s for Z-Score)
+    # in_pct / out_pct  : pre-computed % change columns (None → compute from mean)
     sources = [
         {
-            "path": BASE / "outputs" / "lstm_autoencoder" / "anomalies_lstm.csv",
-            "model": "LSTM Autoencoder",
+            # AE/LSTM/IF: variation_in/out_pct = reconstruction error (unsigned, unreliable
+            # for direction AND sometimes for magnitude). Use signed (actual-mean)/mean from
+            # the full results CSV for both direction and severity.
+            "path":      BASE / "outputs" / "lstm_autoencoder" / "anomalies_lstm.csv",
+            "full_path": BASE / "outputs" / "autoencoder" / "ae_results.csv",
+            "model":     "LSTM Autoencoder",
             "score_col": "anomaly_score_lstm",
-            "severity_col": "severity_lstm",
-            "type_col": "anomaly_type",
-            "flag_col": "is_anomaly_lstm",
+            "flag_col":  "is_anomaly_lstm",
+            "type_col":  "anomaly_type",
+            "in_col":    "in_traffic",
+            "out_col":   "out_traffic",
+            "in_pct":    None,   # signed % from (actual - link_mean) / link_mean
+            "out_pct":   None,
+            "signed":    True,
         },
         {
-            "path": BASE / "outputs" / "autoencoder" / "anomalies_ae.csv",
-            "model": "Autoencoder",
+            "path":      BASE / "outputs" / "autoencoder" / "anomalies_ae.csv",
+            "full_path": BASE / "outputs" / "autoencoder" / "ae_results.csv",
+            "model":     "Autoencoder",
             "score_col": "anomaly_score_ae",
-            "severity_col": "severity_ae",
-            "type_col": "anomaly_type",
-            "flag_col": "is_anomaly_ae",
+            "flag_col":  "is_anomaly_ae",
+            "type_col":  "anomaly_type",
+            "in_col":    "in_traffic",
+            "out_col":   "out_traffic",
+            "in_pct":    None,   # signed % from (actual - link_mean) / link_mean
+            "out_pct":   None,
+            "signed":    True,
         },
         {
-            "path": BASE / "outputs" / "isolation_forest" / "anomalies_if.csv",
-            "model": "Isolation Forest",
+            "path":      BASE / "outputs" / "isolation_forest" / "anomalies_if.csv",
+            "full_path": BASE / "outputs" / "isolation_forest" / "if_results.csv",
+            "model":     "Isolation Forest",
             "score_col": "anomaly_score_if",
-            "severity_col": "severity_if",
-            "type_col": "anomaly_type",
-            "flag_col": "is_anomaly_if",
+            "flag_col":  "is_anomaly_if",
+            "type_col":  "anomaly_type",
+            "in_col":    "in_traffic",
+            "out_col":   "out_traffic",
+            "in_pct":    None,   # signed % from (actual - link_mean) / link_mean
+            "out_pct":   None,
+            "signed":    True,
         },
         {
-            "path": BASE / "outputs" / "zscore" / "anomalies_zscore.csv",
-            "model": "Z-Score",
+            # Z-Score: variation_in/out_pct are pre-computed per-row deviations (unsigned).
+            # Direction from notebook type string (reliable: uses drop_score/spike_score).
+            "path":      BASE / "outputs" / "zscore" / "anomalies_zscore.csv",
+            "model":     "Z-Score",
             "score_col": "anomaly_score_final",
-            "severity_col": "severity_final",
-            "type_col": "anomaly_type",
-            "flag_col": "is_anomaly_final",
+            "flag_col":  "is_anomaly_final",
+            "type_col":  "anomaly_type",
+            "in_col":    "inbound_rate",        # bits/s — used for Mbps display only
+            "out_col":   "outbound_rate",       # bits/s — used for Mbps display only
+            "in_pct":    "variation_in_pct",    # unsigned % — direction from type string
+            "out_pct":   "variation_out_pct",
+            "signed":    False,
         },
     ]
 
     idx = 0
-    seen = set()
+    seen: set = set()
 
     for src in sources:
-        if not src["path"].exists():
-            print(f"[SKIP] {src['path'].name} not found")
+        path = src["path"]
+        if not path.exists():
+            print(f"[SKIP] {path.name} not found")
             continue
 
-        with open_csv(src["path"]) as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                flag = row.get(src["flag_col"], "False").strip()
-                if flag.lower() not in ("true", "1"):
-                    continue
+        rows_raw: list = []
+        with open_csv(path) as f:
+            rows_raw = list(csv.DictReader(f))
 
-                ts    = row.get("timestamp", "").strip()
-                link  = normalize_link(row.get("link", "").strip())
-                score_str = row.get(src["score_col"], "0").strip()
-                sev   = row.get(src["severity_col"], "Faible").strip()
-                atype = row.get(src["type_col"], "Anomalie").strip()
+        # For models with signed=True (AE/LSTM/IF): compute per-link mean from full
+        # results CSV to get reliable baseline for (actual-mean)/mean signed variation.
+        link_means: dict = {}
+        if src["in_pct"] is None:
+            from collections import defaultdict as _dd
+            full_path = src.get("full_path", src["path"])
+            mean_rows = rows_raw
+            if full_path != src["path"] and full_path.exists():
+                with open_csv(full_path) as mf:
+                    mean_rows = list(csv.DictReader(mf))
+            sums: dict = _dd(lambda: [0.0, 0.0, 0])
+            for r in mean_rows:
+                lk = normalize_link(r.get("link", "").strip())
+                sums[lk][0] += _safe_float(r.get(src["in_col"],  0))
+                sums[lk][1] += _safe_float(r.get(src["out_col"], 0))
+                sums[lk][2] += 1
+            for lk, (si, so, n) in sums.items():
+                link_means[lk] = (si / max(n, 1), so / max(n, 1))
 
-                try:
-                    score = float(score_str)
-                except ValueError:
-                    score = 0.5
+        for row in rows_raw:
+            flag = row.get(src["flag_col"], "False").strip()
+            if flag.lower() not in ("true", "1"):
+                continue
 
-                id_str = f"{src['model'][:3]}-{idx:04d}"
-                if id_str in seen:
-                    idx += 1
-                    id_str = f"{src['model'][:3]}-{idx:04d}"
-                seen.add(id_str)
+            ts   = row.get("timestamp", "").strip()
+            link = normalize_link(row.get("link", "").strip())
 
-                in_mbps  = bits_to_mbps(float(row.get("in_traffic", 0) or 0))
-                out_mbps = bits_to_mbps(float(row.get("out_traffic", 0) or 0))
+            try:
+                score = abs(_safe_float(row.get(src["score_col"], 0)))
+            except Exception:
+                score = 0.5
 
-                db.add(models.AnomalyEvent(
-                    id_str=id_str,
-                    timestamp=ts,
-                    interface=link,
-                    device=link.split("→")[0] if "→" in link else link,
-                    score=round(abs(score), 4),
-                    type=atype,
-                    severity=severity_map(sev),
-                    model=src["model"],
-                    status="resolved" if ts < "2026-03-28" else "active",
-                    description=(
-                        f"{atype} — {link} — "
-                        f"Trafic IN {in_mbps:.3f} Mbps / OUT {out_mbps:.3f} Mbps — "
-                        f"Sévérité : {sev}"
-                    ),
-                ))
+            in_raw  = _safe_float(row.get(src["in_col"],  0))
+            out_raw = _safe_float(row.get(src["out_col"], 0))
+            in_mbps  = bits_to_mbps(in_raw)
+            out_mbps = bits_to_mbps(out_raw)
+
+            # Compute % variation for severity & type correction
+            if src["in_pct"] is not None:
+                # AE / LSTM / IF: unsigned % from CSV — direction comes from type string
+                in_pct  = _safe_float(row.get(src["in_pct"],  0))
+                out_pct = _safe_float(row.get(src["out_pct"], 0))
+            else:
+                # Z-Score: signed % computed from per-link mean (direction from sign)
+                mean_in, mean_out = link_means.get(link, (1.0, 1.0))
+                in_pct  = (in_raw  - mean_in)  / (abs(mean_in)  + 1e-6) * 100
+                out_pct = (out_raw - mean_out) / (abs(mean_out) + 1e-6) * 100
+
+            # Congestion flag: column present in AE/LSTM/IF CSVs
+            is_cong = row.get("is_congested", "0").strip().lower() in ("true", "1")
+
+            atype    = correct_anomaly_type(
+                row.get(src["type_col"], "Anomalie").strip(), in_pct, out_pct,
+                is_congested=is_cong,
+                signed=src.get("signed", False),
+            )
+            severity = severity_from_type(atype, in_pct, out_pct)
+
+            id_str = f"{src['model'][:3]}-{idx:04d}"
+            if id_str in seen:
                 idx += 1
+                id_str = f"{src['model'][:3]}-{idx:04d}"
+            seen.add(id_str)
+
+            variation = max(abs(in_pct), abs(out_pct))
+
+            db.add(models.AnomalyEvent(
+                id_str=id_str,
+                timestamp=ts,
+                interface=link,
+                device=link.split("→")[0] if "→" in link else link,
+                score=round(score, 4),
+                type=atype,
+                severity=severity,
+                model=src["model"],
+                status="resolved" if ts < "2026-03-28" else "active",
+                description=(
+                    f"IN {in_mbps:.3f} Mbps OUT {out_mbps:.3f} Mbps — "
+                    f"{atype} — {link} — "
+                    f"Variation {variation:.1f}% — Sévérité : {severity}"
+                ),
+            ))
+            idx += 1
 
     print(f"[OK] anomaly_events ({idx} rows)")
 
@@ -553,9 +687,37 @@ def seed_sarima_history(db):
     print(f"[OK] sarima_history ({count} rows)")
 
 
+def seed_prophet_history(db):
+    path = BASE / "notebooks" / "outputs" / "prophet" / "prophet_history.csv"
+    if not path.exists():
+        print("[SKIP] prophet_history.csv not found")
+        return
+    count = 0
+    with open_csv(path) as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            ts = row.get("ds", "").strip()
+            link = normalize_link(row.get("link", "").strip())
+            direction = row.get("direction", "Inbound").strip() or "Inbound"
+            try:
+                traffic = float(row.get("traffic_mbps", 0) or 0)
+            except (ValueError, TypeError):
+                continue
+            db.add(models.ProphetHistory(
+                interface=link,
+                timestamp=ts,
+                direction=direction,
+                traffic_mbps=round(traffic, 6),
+            ))
+            count += 1
+    print(f"[OK] prophet_history ({count} rows)")
+
+
 # ── 10. ARIMA & SARIMA forecast series ───────────────────────────────────────
 
 def seed_forecast_series(db):
+    db.query(models.ForecastSeries).delete()
+    db.commit()
     sources = [
         ("ARIMA",  BASE / "outputs" / "arima"  / "arima_results.csv",  "interface"),
         ("SARIMA", BASE / "outputs" / "sarima"  / "sarima_results.csv", "interface"),
@@ -565,7 +727,8 @@ def seed_forecast_series(db):
         if not path.exists():
             print(f"[SKIP] {path.name} not found")
             continue
-        # Bucket rows by (link, direction), then keep only the last 24 (future 24h)
+        # Keep the same timeline exported by the notebooks. ARIMA can contain
+        # fitted history + future rows; SARIMA is usually a 24h future export.
         buckets: dict = defaultdict(list)
         with open(path, encoding="utf-8", errors="replace", newline="") as f:
             reader = csv.DictReader(f)
@@ -592,7 +755,7 @@ def seed_forecast_series(db):
         model_count = 0
         for (link, direction), entries in buckets.items():
             entries.sort(key=lambda x: x[0])
-            for dt, forecast, ci_lower, ci_upper, p90_val in entries[-24:]:
+            for dt, forecast, ci_lower, ci_upper, p90_val in entries:
                 db.add(models.ForecastSeries(
                     model_name=model_name,
                     link=link,
@@ -606,7 +769,7 @@ def seed_forecast_series(db):
                 ))
                 model_count += 1
         total += model_count
-        print(f"[OK] {model_name} forecast_series ({model_count} rows, future 24h only)")
+        print(f"[OK] {model_name} forecast_series ({model_count} rows)")
 
     print(f"[OK] forecast_series ({total} rows total)")
 
@@ -864,7 +1027,7 @@ def seed_lstm_forecast_predictions(db):
     future_count = 0
     for (link, direction), entries in buckets.items():
         entries.sort(key=lambda x: x[0])
-        for dt, pred in entries[-24:]:
+        for dt, pred in entries:  # seed ALL predictions, not just last 24
             db.add(models.LSTMForecastPrediction(
                 link=link,
                 date=dt.strftime("%Y-%m-%d"),
@@ -876,7 +1039,7 @@ def seed_lstm_forecast_predictions(db):
 
     count += future_count
     hist_count = count - future_count
-    print(f"[OK] lstm_forecast_predictions ({count} rows: {hist_count} historical + {future_count} future)")
+    print(f"[OK] lstm_forecast_predictions ({count} rows: {hist_count} historical + {future_count} from csv)")
 
 
 # ── Main ──────────────────────────────────────────────────────────────────────
@@ -885,37 +1048,76 @@ def seed(reset: bool = False):
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
 
-    if not reset and db.query(models.LSTMAnomaly).count() > 0:
-        print("Database already seeded (use reset=True to reseed).")
-        db.close()
-        return
-
     if reset:
         print("Dropping all tables...")
         Base.metadata.drop_all(bind=engine)
         Base.metadata.create_all(bind=engine)
         print("Tables recreated.")
 
-    print("Seeding from real CSV files...")
+    # Incremental seed: only populate tables that are empty
+    print("Checking database tables...")
+    changed = False
 
-    hourly = compute_hourly_traffic()
+    if db.query(models.LSTMAnomaly).count() == 0:
+        seed_lstm_anomalies(db)
+        changed = True
 
-    seed_lstm_anomalies(db)
-    seed_prophet_alerts(db)
-    seed_traffic_hourly(db, hourly)
-    seed_predictions(db, hourly)
-    seed_autoencoder_results(db)
-    seed_anomaly_events(db)
-    seed_historical_anomalies(db)
-    seed_devices(db)
-    seed_sarima_history(db)
-    seed_forecast_series(db)
-    seed_lstm_forecast_alerts(db)
-    seed_lstm_forecast_predictions(db)
+    if db.query(models.ProphetAlert).count() == 0:
+        seed_prophet_alerts(db)
+        changed = True
 
-    db.commit()
+    if db.query(models.TrafficHourly).count() == 0:
+        hourly = compute_hourly_traffic()
+        seed_traffic_hourly(db, hourly)
+        changed = True
+
+    if db.query(models.Prediction).count() == 0:
+        seed_predictions(db)
+        changed = True
+
+    if db.query(models.AutoencoderResult).count() == 0:
+        seed_autoencoder_results(db)
+        changed = True
+
+    if db.query(models.AnomalyEvent).count() == 0:
+        seed_anomaly_events(db)
+        changed = True
+
+    if db.query(models.HistoricalAnomaly).count() == 0:
+        seed_historical_anomalies(db)
+        changed = True
+
+    if db.query(models.Device).count() == 0:
+        seed_devices(db)
+        changed = True
+
+    if db.query(models.ProphetHistory).count() == 0:
+        seed_prophet_history(db)
+        changed = True
+
+    if db.query(models.SarimaHistory).count() == 0:
+        seed_sarima_history(db)
+        changed = True
+
+    if db.query(models.ForecastSeries).count() == 0:
+        seed_forecast_series(db)
+        changed = True
+
+    if db.query(models.LSTMForecastAlert).count() == 0:
+        seed_lstm_forecast_alerts(db)
+        changed = True
+
+    if db.query(models.LSTMForecastPrediction).count() == 0:
+        seed_lstm_forecast_predictions(db)
+        changed = True
+
+    if changed:
+        db.commit()
+        print("\nDatabase seeded with real data.")
+    else:
+        print("Database already fully seeded.")
+
     db.close()
-    print("\nDatabase seeded with real data.")
 
 
 if __name__ == "__main__":

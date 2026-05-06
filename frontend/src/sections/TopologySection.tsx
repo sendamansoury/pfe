@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Activity, AlertTriangle, Info, Zap } from "lucide-react";
-import { NODES, LINK_STATUS, ALL_LINKS } from "../data/realData";
+import { NODES, LINK_STATUS, ALL_LINKS, lstmForecastingInfo } from "../data/realData";
 import { useData } from "../context/DataContext";
 
 const ORANGE = "#FF6600";
@@ -74,6 +74,11 @@ export default function TopologySection() {
           <p className="font-bold text-sm" style={{ color: "#a78bfa" }}>Topologie Réseau — Orange Tunisie</p>
           <p className="text-xs mt-0.5" style={{ color: "#555" }}>
             3 nœuds actifs · 6 liaisons bidirectionnelles · Région Sud-Est Tunisie
+          </p>
+          <p className="text-xs mt-1" style={{ color: "#444" }}>
+            Début données : <span style={{ color: "#f97316" }}>{lstmForecastingInfo.dataStart}</span>
+            &nbsp;·&nbsp;
+            Fin données : <span style={{ color: "#f97316" }}>{lstmForecastingInfo.dataEnd}</span>
           </p>
         </div>
         <div className="hidden md:flex items-center gap-4 text-xs">

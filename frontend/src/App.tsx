@@ -42,30 +42,6 @@ export default function App() {
           {renderSection()}
         </main>
 
-        <footer className="px-6 py-4 mt-2" style={{ borderTop: "1px solid #1a1a1a" }}>
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-2">
-            <div className="flex items-center gap-3">
-              <div className="w-5 h-5 rounded flex items-center justify-center"
-                style={{ background: "linear-gradient(135deg,#FF6600,#FF8C00)" }}>
-                <span className="text-white font-black" style={{ fontSize: "9px" }}>O</span>
-              </div>
-              <p className="text-xs" style={{ color: "#333" }}>
-                <span style={{ color: "#FF6600", fontWeight: 600 }}>Orange Tunisie</span> — Système de Détection d'Anomalies & Prédiction de Congestion Réseau — PFE 2025
-              </p>
-            </div>
-            <div className="flex items-center gap-3 text-xs" style={{ color: "#333" }}>
-              <span>Isolation Forest</span>
-              <span style={{ color: "#222" }}>•</span>
-              <span>LSTM Autoencoder</span>
-              <span style={{ color: "#222" }}>•</span>
-              <span>Prophet</span>
-              <span style={{ color: "#222" }}>•</span>
-              <span style={{ color: "#FF6600" }}>v3.0.0</span>
-              <span style={{ color: "#222" }}>•</span>
-              <span style={{ color: "#555" }}>Développé le <span style={{ color: "#FF8C00", fontWeight: 600 }}>30 avril 2026</span></span>
-            </div>
-          </div>
-        </footer>
       </div>
     </div>
   );

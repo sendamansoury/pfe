@@ -36,9 +36,8 @@ export default function OverviewSection() {
   const [loadedSource, setLoadedSource] = useState<string>("Data interne (realData.ts)");
   const [preview, setPreview] = useState<{ rowCount: number; columnCount: number; headers: string[] } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [periodStartRaw, periodEndRaw] = lstmForecastingInfo.period.split("→").map((v) => v.trim());
-  const datasetStart = `${periodStartRaw} 00:00`;
-  const datasetEnd = `${periodEndRaw} 23:55`;
+  const datasetStart = lstmForecastingInfo.dataStart;
+  const datasetEnd   = lstmForecastingInfo.dataEnd;
 
   const interfacesRows = useMemo(() => {
     return prophetAlerts.map((item) => {

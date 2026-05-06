@@ -11,28 +11,16 @@ import { useData } from "../context/DataContext";
 
 const MODELS = [
   {
-    id: "LSTM Autoencoder",
-    color: "#8b5cf6",
-    Icon: Brain,
-    description: "Réseau LSTM encodeur-décodeur — détection par erreur de reconstruction sur séquences de 12 pas (1 h glissante).",
+    id: "Z-Score",
+    color: "#22c55e",
+    Icon: Sigma,
+    description: "Z-Score adaptatif avec fenêtre glissante de 12 pas — combine scores statiques, rolling et détection de pics/chutes.",
     params: [
-      ["Architecture",   "LSTM 64 → 32 → 32 → 64"],
-      ["Features",       "6 (in/out, mcast×2, discard×2)"],
-      ["Séquence",       "12 pas · 5 min · 1 h"],
-      ["Méthode",        "Erreur de reconstruction"],
-      ["Total anomalies","250 / 20 432  (1.22 %)"],
-    ],
-  },
-  {
-    id: "Autoencoder",
-    color: "#FF6600",
-    Icon: Activity,
-    description: "Autoencoder dense (MLP) multi-features — reconstruction MSE pour identifier les déviations du trafic normal.",
-    params: [
-      ["Architecture",   "Dense 64→32→16→32→64"],
-      ["Features",       "8 (in/out, mcast×2, discard×2, avail, logs)"],
-      ["Méthode",        "MSE de reconstruction"],
-      ["Total anomalies","26 / 20 432  (0.13 %)"],
+      ["Seuil",          "3.0 σ (adaptatif)"],
+      ["Fenêtre rolling","12 pas"],
+      ["Score composite","Rolling max + spike + drop"],
+      ["Features",       "in_rate, out_rate, multicast"],
+      ["Total anomalies","24 / 20 432  (0.12 %)"],
     ],
   },
   {
@@ -49,29 +37,47 @@ const MODELS = [
     ],
   },
   {
-    id: "Z-Score",
-    color: "#22c55e",
-    Icon: Sigma,
-    description: "Z-Score adaptatif avec fenêtre glissante de 12 pas — combine scores statiques, rolling et détection de pics/chutes.",
+    id: "Autoencoder",
+    color: "#FF6600",
+    Icon: Activity,
+    description: "Autoencoder dense (MLP) multi-features — reconstruction MSE pour identifier les déviations du trafic normal.",
     params: [
-      ["Seuil",          "3.0 σ (adaptatif)"],
-      ["Fenêtre rolling","12 pas"],
-      ["Score composite","Rolling max + spike + drop"],
-      ["Features",       "in_rate, out_rate, multicast"],
-      ["Total anomalies","24 / 20 432  (0.12 %)"],
+      ["Architecture",   "Dense 64→32→16→32→64"],
+      ["Features",       "8 (in/out, mcast×2, discard×2, avail, logs)"],
+      ["Méthode",        "MSE de reconstruction"],
+      ["Total anomalies","26 / 20 432  (0.13 %)"],
+    ],
+  },
+  {
+    id: "LSTM Autoencoder",
+    color: "#8b5cf6",
+    Icon: Brain,
+    description: "Réseau LSTM encodeur-décodeur — détection par erreur de reconstruction sur séquences de 12 pas (1 h glissante).",
+    params: [
+      ["Architecture",   "LSTM 64 → 32 → 32 → 64"],
+      ["Features",       "6 (in/out, mcast×2, discard×2)"],
+      ["Séquence",       "12 pas · 5 min · 1 h"],
+      ["Méthode",        "Erreur de reconstruction"],
+      ["Total anomalies","250 / 20 432  (1.22 %)"],
     ],
   },
 ] as const;
 
-// ── Anomaly classification categories ─────────────────────────────────────────
+// ── Anomaly classification categories (matching notebook output types) ────────
 
 const CATEGORIES = [
-  { key: "Pic Critique",       color: "#dc2626", icon: "▲▲" },
-  { key: "Pic Léger",          color: "#f97316", icon: "▲"  },
-  { key: "Variation Critique", color: "#8b5cf6", icon: "≈≈" },
-  { key: "Variation Mineure",  color: "#6366f1", icon: "≈"  },
-  { key: "Chute Critique",     color: "#ef4444", icon: "▼▼" },
-  { key: "Chute Légère",       color: "#06b6d4", icon: "▼"  },
+  { key: "Congestion",         color: "#dc2626", icon: "⚡" },
+  { key: "Pic Critique",       color: "#ef4444", icon: "▲▲" },
+  { key: "Pic Modere",         color: "#f97316", icon: "▲"  },
+  { key: "Pic Mineur",         color: "#eab308", icon: "▲"  },
+  { key: "Chute Critique",     color: "#8b5cf6", icon: "▼▼" },
+  { key: "Chute Moderee",      color: "#6366f1", icon: "▼"  },
+  { key: "Chute Mineure",      color: "#06b6d4", icon: "▼"  },
+  { key: "Anomalie Critique",  color: "#dc2626", icon: "≈≈" },
+  { key: "Anomalie Moderee",   color: "#a78bfa", icon: "≈"  },
+  { key: "Anomalie Mineure",   color: "#444",    icon: "≈"  },
+  { key: "Bruit Z-Score",      color: "#22c55e", icon: "~"  },
+  { key: "Perte Paquets",      color: "#dc2626", icon: "✕"  },
 ] as const;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -83,49 +89,72 @@ function shortDate(d: string) {
 
 function normalizeType(t: string): string {
   if (!t) return "Inconnu";
-  if (t.includes("Pic Critique"))       return "Pic Critique";
-  if (t.includes("Pic"))                return "Pic Léger";
-  if (t.includes("Variation Critique")) return "Variation Critique";
-  if (t.includes("Variation"))          return "Variation Mineure";
-  if (t.includes("Chute Critique"))     return "Chute Critique";
-  if (t.includes("Chute"))              return "Chute Légère";
+  // Known notebook types — return as-is
+  const KNOWN = [
+    "Congestion", "Bruit Z-Score", "Perte Paquets",
+    "Chute Critique", "Chute Moderee", "Chute Mineure",
+    "Pic Critique",   "Pic Modere",   "Pic Mineur",
+    "Anomalie Critique", "Anomalie Moderee", "Anomalie Mineure",
+  ];
+  if (KNOWN.includes(t)) return t;
+  // Normalise by content for legacy / unexpected values
+  if (t.includes("Critique")) {
+    if (t.includes("Pic"))     return "Pic Critique";
+    if (t.includes("Chute"))   return "Chute Critique";
+    return "Anomalie Critique";
+  }
+  if (t.includes("Modere") || t.includes("Moderee")) {
+    if (t.includes("Pic"))     return "Pic Modere";
+    if (t.includes("Chute"))   return "Chute Moderee";
+    return "Anomalie Moderee";
+  }
+  if (t.includes("Mineur") || t.includes("Mineure")) {
+    if (t.includes("Pic"))     return "Pic Mineur";
+    if (t.includes("Chute"))   return "Chute Mineure";
+    return "Anomalie Mineure";
+  }
   return t;
 }
 
 function sevColor(sev: string): string {
-  if (sev === "critical") return "#dc2626";
-  if (sev === "high")     return "#f97316";
-  if (sev === "medium")   return "#eab308";
+  if (sev === "Critique") return "#dc2626";
+  if (sev === "Modere")   return "#f97316";
+  if (sev === "Faible")   return "#eab308";
   return "#6366f1";
 }
 
 function sevLabel(sev: string): string {
-  if (sev === "critical") return "Critique";
-  if (sev === "high")     return "Modéré";
-  if (sev === "medium")   return "Faible";
-  return "Mineur";
+  if (sev === "Critique") return "Critique";
+  if (sev === "Modere")   return "Modéré";
+  if (sev === "Faible")   return "Faible";
+  return sev || "Normal";
 }
 
 // ── Custom tooltip ─────────────────────────────────────────────────────────────
 
 const ChartTooltip = ({ active, payload, label }: any) => {
   if (!active || !payload?.length) return null;
-  const inV   = payload.find((p: any) => p.dataKey === "inbound_mbps");
-  const outV  = payload.find((p: any) => p.dataKey === "outbound_mbps");
-  const isAnom = payload[0]?.payload?.dotIn != null;
-  const type  = payload[0]?.payload?.anomalyType;
-  const sev   = payload[0]?.payload?.anomalySeverity;
+  const inV    = payload.find((p: any) => p.dataKey === "inbound_mbps");
+  const outV   = payload.find((p: any) => p.dataKey === "outbound_mbps");
+  const affects = payload[0]?.payload?.anomalyAffects as string | null;
+  const isAnom  = affects != null;
+  const type   = payload[0]?.payload?.anomalyType;
+  const sev    = payload[0]?.payload?.anomalySeverity;
+  const featLabel = affects === "IN" ? "Trafic IN" : affects === "OUT" ? "Trafic OUT" : "IN + OUT";
   return (
     <div className="rounded-xl p-3 shadow-2xl"
       style={{ background: "#111", border: `1px solid ${isAnom ? "#dc2626" : "#222"}`, minWidth: 185 }}>
       <p className="text-xs font-semibold mb-2" style={{ color: "#555" }}>{label}</p>
       {isAnom && (
-        <div className="flex items-center gap-2 mb-2 px-2 py-1 rounded-lg"
+        <div className="mb-2 px-2 py-1.5 rounded-lg"
           style={{ background: "rgba(220,38,38,0.1)", border: "1px solid rgba(220,38,38,0.2)" }}>
-          <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: sevColor(sev) }} />
-          <span className="text-xs font-bold" style={{ color: sevColor(sev) }}>
-            ⚠ {normalizeType(type)} — {sevLabel(sev)}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: sevColor(sev) }} />
+            <span className="text-xs font-bold" style={{ color: sevColor(sev) }}>
+              ⚠ {normalizeType(type)} — {sevLabel(sev)}
+            </span>
+          </div>
+          <p className="text-xs mt-1 ml-4" style={{ color: "#888" }}>Feature : <span style={{ color: affects === "IN" ? "#6366f1" : affects === "OUT" ? "#22c55e" : "#f97316" }}>{featLabel}</span></p>
         </div>
       )}
       {inV && (
@@ -167,21 +196,45 @@ export default function MLModelsSection() {
     [anomalies, selectedModelId, selectedLink]
   );
 
-  // Map (date_hour) → best anomaly (highest score)
+  // Mean + std for IN and OUT — used to attribute anomalies to the correct feature
+  const trafficStats = useMemo(() => {
+    const rows = trafficHourly.filter(r => r.link === selectedLink);
+    if (rows.length === 0) return { meanIn: 1, stdIn: 1, meanOut: 1, stdOut: 1 };
+    const meanIn  = rows.reduce((s, r) => s + r.inbound_mbps,  0) / rows.length;
+    const meanOut = rows.reduce((s, r) => s + r.outbound_mbps, 0) / rows.length;
+    const stdIn   = Math.sqrt(rows.reduce((s, r) => s + (r.inbound_mbps  - meanIn)  ** 2, 0) / rows.length) || 1;
+    const stdOut  = Math.sqrt(rows.reduce((s, r) => s + (r.outbound_mbps - meanOut) ** 2, 0) / rows.length) || 1;
+    return { meanIn, stdIn, meanOut, stdOut };
+  }, [trafficHourly, selectedLink]);
+
+  // Map (date_hour) → best anomaly with feature attribution (IN / OUT / BOTH)
   const anomalyMap = useMemo(() => {
-    const m = new Map<string, { type: string; severity: string; score: number }>();
+    const m = new Map<string, { type: string; severity: string; score: number; affectsIn: boolean; affectsOut: boolean }>();
     filteredAnomalies.forEach((a: any) => {
       const date = a.timestamp.slice(0, 10);
       const hour = `${a.timestamp.slice(11, 13)}:00`;
       const key  = `${date}_${hour}`;
       if (!m.has(key) || m.get(key)!.score < a.score) {
-        m.set(key, { type: a.type, severity: a.severity, score: a.score });
+        const inMatch  = a.description?.match(/IN ([\d.]+) Mbps/);
+        const outMatch = a.description?.match(/OUT ([\d.]+) Mbps/);
+        const inVal  = inMatch  ? parseFloat(inMatch[1])  : null;
+        const outVal = outMatch ? parseFloat(outMatch[1]) : null;
+        // Normalised deviation: how many σ each feature is from its mean
+        const devIn  = inVal  != null ? Math.abs(inVal  - trafficStats.meanIn)  / trafficStats.stdIn  : 0;
+        const devOut = outVal != null ? Math.abs(outVal - trafficStats.meanOut) / trafficStats.stdOut : 0;
+        let affectsIn = true, affectsOut = true;
+        if (devIn > 0 && devOut > 0) {
+          if      (devIn  > devOut * 1.5) { affectsIn = true;  affectsOut = false; }
+          else if (devOut > devIn  * 1.5) { affectsIn = false; affectsOut = true;  }
+        } else if (devIn  > 0) { affectsIn = true;  affectsOut = false; }
+          else if (devOut > 0) { affectsIn = false; affectsOut = true;  }
+        m.set(key, { type: a.type, severity: a.severity, score: a.score, affectsIn, affectsOut });
       }
     });
     return m;
-  }, [filteredAnomalies]);
+  }, [filteredAnomalies, trafficStats]);
 
-  // Chart data: traffic + anomaly overlay markers
+  // Chart data: traffic + anomaly overlay markers (only critical anomalies shown on graph)
   const chartData = useMemo(() =>
     trafficHourly
       .filter(r => r.link === selectedLink)
@@ -192,15 +245,19 @@ export default function MLModelsSection() {
       .map(r => {
         const key  = `${r.date}_${r.hour}`;
         const anom = anomalyMap.get(key);
+        const isCritical = anom?.severity === "Critique";
         return {
           label:           `${shortDate(r.date)} ${r.hour}`,
           date:            r.date,
           inbound_mbps:    r.inbound_mbps,
           outbound_mbps:   r.outbound_mbps,
-          dotIn:           anom ? r.inbound_mbps  : null,
-          dotOut:          anom ? r.outbound_mbps : null,
+          dotIn:           (anom && isCritical && anom.affectsIn)  ? r.inbound_mbps  : null,
+          dotOut:          (anom && isCritical && anom.affectsOut) ? r.outbound_mbps : null,
           anomalyType:     anom?.type     ?? null,
           anomalySeverity: anom?.severity ?? null,
+          anomalyAffects:  anom && isCritical
+            ? (anom.affectsIn && anom.affectsOut ? "BOTH" : anom.affectsIn ? "IN" : "OUT")
+            : null,
         };
       }),
     [trafficHourly, selectedLink, anomalyMap]
@@ -233,9 +290,9 @@ export default function MLModelsSection() {
     return c;
   }, [filteredAnomalies]);
 
-  // Severity counts
+  // Severity counts (French labels matching notebook output)
   const sevCounts = useMemo(() => {
-    const c = { critical: 0, high: 0, medium: 0, low: 0 };
+    const c = { Critique: 0, Modere: 0, Faible: 0 };
     filteredAnomalies.forEach((a: any) => {
       if (a.severity in c) (c as any)[a.severity]++;
     });
@@ -316,22 +373,24 @@ export default function MLModelsSection() {
             <span className="text-xs font-bold" style={{ color: "#ef4444" }}>{filteredAnomalies.length}</span>
             <span className="text-xs" style={{ color: "#555" }}>anomalies</span>
           </div>
-          {sevCounts.critical > 0 && (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg"
-              style={{ background: "rgba(220,38,38,0.07)", border: "1px solid rgba(220,38,38,0.2)" }}>
-              <span className="w-2 h-2 rounded-full" style={{ background: "#dc2626" }} />
-              <span className="text-xs font-bold" style={{ color: "#dc2626" }}>{sevCounts.critical}</span>
-              <span className="text-xs" style={{ color: "#555" }}>critiques</span>
-            </div>
-          )}
-          {sevCounts.high > 0 && (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg"
-              style={{ background: "rgba(249,115,22,0.07)", border: "1px solid rgba(249,115,22,0.2)" }}>
-              <span className="w-2 h-2 rounded-full" style={{ background: "#f97316" }} />
-              <span className="text-xs font-bold" style={{ color: "#f97316" }}>{sevCounts.high}</span>
-              <span className="text-xs" style={{ color: "#555" }}>modérés</span>
-            </div>
-          )}
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg"
+            style={{ background: "rgba(220,38,38,0.07)", border: `1px solid ${sevCounts.Critique > 0 ? "rgba(220,38,38,0.3)" : "rgba(220,38,38,0.1)"}` }}>
+            <span className="w-2 h-2 rounded-full" style={{ background: "#dc2626", opacity: sevCounts.Critique > 0 ? 1 : 0.4 }} />
+            <span className="text-xs font-bold" style={{ color: sevCounts.Critique > 0 ? "#dc2626" : "#555" }}>{sevCounts.Critique}</span>
+            <span className="text-xs" style={{ color: "#555" }}>critiques</span>
+          </div>
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg"
+            style={{ background: "rgba(249,115,22,0.07)", border: `1px solid ${sevCounts.Modere > 0 ? "rgba(249,115,22,0.3)" : "rgba(249,115,22,0.1)"}` }}>
+            <span className="w-2 h-2 rounded-full" style={{ background: "#f97316", opacity: sevCounts.Modere > 0 ? 1 : 0.4 }} />
+            <span className="text-xs font-bold" style={{ color: sevCounts.Modere > 0 ? "#f97316" : "#555" }}>{sevCounts.Modere}</span>
+            <span className="text-xs" style={{ color: "#555" }}>modérés</span>
+          </div>
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg"
+            style={{ background: "rgba(234,179,8,0.07)", border: `1px solid ${sevCounts.Faible > 0 ? "rgba(234,179,8,0.3)" : "rgba(234,179,8,0.1)"}` }}>
+            <span className="w-2 h-2 rounded-full" style={{ background: "#eab308", opacity: sevCounts.Faible > 0 ? 1 : 0.4 }} />
+            <span className="text-xs font-bold" style={{ color: sevCounts.Faible > 0 ? "#eab308" : "#555" }}>{sevCounts.Faible}</span>
+            <span className="text-xs" style={{ color: "#555" }}>faibles</span>
+          </div>
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg ml-auto"
             style={{ background: "#0d0d0d", border: "1px solid #1e1e1e" }}>
             <span className="text-xs" style={{ color: "#444" }}>Seuil</span>
@@ -367,10 +426,17 @@ export default function MLModelsSection() {
               </div>
               <div className="flex items-center gap-1.5">
                 <svg width="14" height="14" viewBox="0 0 14 14">
-                  <circle cx="7" cy="7" r="6" fill="rgba(220,38,38,0.18)" />
+                  <circle cx="7" cy="7" r="6" fill="rgba(99,102,241,0.2)" />
                   <circle cx="7" cy="7" r="3.5" fill="#dc2626" />
                 </svg>
-                <span>Anomalie</span>
+                <span>Anomalie IN</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <svg width="14" height="14" viewBox="0 0 14 14">
+                  <circle cx="7" cy="7" r="6" fill="rgba(34,197,94,0.2)" />
+                  <circle cx="7" cy="7" r="3.5" fill="#dc2626" />
+                </svg>
+                <span>Anomalie OUT</span>
               </div>
             </div>
           </div>
@@ -412,7 +478,7 @@ export default function MLModelsSection() {
                   activeDot={{ r: 3, fill: "#22c55e", stroke: "#fff", strokeWidth: 1 }}
                 />
 
-                {/* Anomaly markers on IN curve */}
+                {/* Anomaly markers on IN curve — blue halo */}
                 <Line
                   type="monotone" dataKey="dotIn"
                   stroke="transparent" strokeWidth={0}
@@ -423,16 +489,16 @@ export default function MLModelsSection() {
                     const col = sevColor(props.payload.anomalySeverity);
                     return (
                       <g key={`di${props.index}`}>
-                        <circle cx={props.cx} cy={props.cy} r={12} fill={`${col}15`} />
-                        <circle cx={props.cx} cy={props.cy} r={7}  fill={`${col}30`} />
-                        <circle cx={props.cx} cy={props.cy} r={4}  fill={col} stroke="#0d0d0d" strokeWidth={1.5} />
+                        <circle cx={props.cx} cy={props.cy} r={13} fill="rgba(99,102,241,0.10)" />
+                        <circle cx={props.cx} cy={props.cy} r={8}  fill="rgba(99,102,241,0.22)" />
+                        <circle cx={props.cx} cy={props.cy} r={4.5} fill={col} stroke="#6366f1" strokeWidth={1.5} />
                       </g>
                     );
                   }}
                   activeDot={false}
                 />
 
-                {/* Anomaly markers on OUT curve */}
+                {/* Anomaly markers on OUT curve — green halo */}
                 <Line
                   type="monotone" dataKey="dotOut"
                   stroke="transparent" strokeWidth={0}
@@ -443,9 +509,9 @@ export default function MLModelsSection() {
                     const col = sevColor(props.payload.anomalySeverity);
                     return (
                       <g key={`do${props.index}`}>
-                        <circle cx={props.cx} cy={props.cy} r={9}  fill={`${col}20`} />
-                        <circle cx={props.cx} cy={props.cy} r={5}  fill={`${col}40`} />
-                        <circle cx={props.cx} cy={props.cy} r={3}  fill={col} stroke="#0d0d0d" strokeWidth={1} />
+                        <circle cx={props.cx} cy={props.cy} r={13} fill="rgba(34,197,94,0.10)" />
+                        <circle cx={props.cx} cy={props.cy} r={8}  fill="rgba(34,197,94,0.22)" />
+                        <circle cx={props.cx} cy={props.cy} r={4.5} fill={col} stroke="#22c55e" strokeWidth={1.5} />
                       </g>
                     );
                   }}
@@ -562,7 +628,7 @@ export default function MLModelsSection() {
             <table className="w-full">
               <thead style={{ background: "#0d0d0d" }}>
                 <tr>
-                  {["Timestamp", "Trafic IN", "Trafic OUT", "Type", "Score", "Sévérité"].map(h => (
+                  {["Timestamp", "Trafic IN", "Trafic OUT", "Type", "Feature", "Baseline (moy.)", "Score", "Sévérité"].map(h => (
                     <th key={h}
                       className="text-left text-xs font-semibold uppercase tracking-wider py-3 pl-5 pr-4 whitespace-nowrap"
                       style={{ color: "#444", borderBottom: "1px solid #1a1a1a" }}>
@@ -573,11 +639,31 @@ export default function MLModelsSection() {
               </thead>
               <tbody>
                 {filteredAnomalies.map((a: any, i: number) => {
-                  const col     = sevColor(a.severity);
-                  const inMatch = a.description?.match(/IN ([\d.]+) Mbps/);
-                  const outMatch= a.description?.match(/OUT ([\d.]+) Mbps/);
-                  const inMbps  = inMatch  ? parseFloat(inMatch[1])  : null;
-                  const outMbps = outMatch ? parseFloat(outMatch[1]) : null;
+                  const col      = sevColor(a.severity);
+                  const inMatch  = a.description?.match(/IN ([\d.]+) Mbps/);
+                  const outMatch = a.description?.match(/OUT ([\d.]+) Mbps/);
+                  const inMbps   = inMatch  ? parseFloat(inMatch[1])  : null;
+                  const outMbps  = outMatch ? parseFloat(outMatch[1]) : null;
+
+                  // Feature attribution — same logic as anomalyMap
+                  const devIn  = inMbps  != null ? Math.abs(inMbps  - trafficStats.meanIn)  / trafficStats.stdIn  : 0;
+                  const devOut = outMbps != null ? Math.abs(outMbps - trafficStats.meanOut) / trafficStats.stdOut : 0;
+                  let affectsIn = true, affectsOut = true;
+                  if (devIn > 0 && devOut > 0) {
+                    if      (devIn  > devOut * 1.5) { affectsIn = true;  affectsOut = false; }
+                    else if (devOut > devIn  * 1.5) { affectsIn = false; affectsOut = true;  }
+                  } else if (devIn  > 0) { affectsIn = true;  affectsOut = false; }
+                    else if (devOut > 0) { affectsIn = false; affectsOut = true;  }
+                  const featLabel  = affectsIn && affectsOut ? "IN + OUT" : affectsIn ? "Inbound" : "Outbound";
+                  const featColor  = affectsIn && affectsOut ? "#f97316"  : affectsIn ? "#6366f1"  : "#22c55e";
+
+                  // Baseline rows: mean + % change for each causing feature
+                  const baselineRows: { label: string; mean: number; anomVal: number; color: string }[] = [];
+                  if (affectsIn && inMbps != null)
+                    baselineRows.push({ label: "IN", mean: trafficStats.meanIn, anomVal: inMbps, color: "#6366f1" });
+                  if (affectsOut && outMbps != null)
+                    baselineRows.push({ label: "OUT", mean: trafficStats.meanOut, anomVal: outMbps, color: "#22c55e" });
+
                   return (
                     <tr key={a.id ?? i}
                       style={{ borderBottom: "1px solid #111", background: i % 2 === 0 ? "#111111" : "transparent" }}>
@@ -587,14 +673,20 @@ export default function MLModelsSection() {
                         </span>
                       </td>
                       <td className="py-3 pr-4">
-                        <span className="text-xs font-mono font-bold" style={{ color: "#6366f1" }}>
+                        <span className="text-xs font-mono font-bold" style={{ color: affectsIn && !affectsOut ? "#6366f1" : "#555" }}>
                           {inMbps != null ? `${inMbps.toFixed(3)} Mbps` : "—"}
                         </span>
+                        {affectsIn && !affectsOut && (
+                          <span className="ml-1 text-xs" style={{ color: "#dc2626" }}>◀</span>
+                        )}
                       </td>
                       <td className="py-3 pr-4">
-                        <span className="text-xs font-mono font-bold" style={{ color: "#22c55e" }}>
+                        <span className="text-xs font-mono font-bold" style={{ color: affectsOut && !affectsIn ? "#22c55e" : "#555" }}>
                           {outMbps != null ? `${outMbps.toFixed(3)} Mbps` : "—"}
                         </span>
+                        {affectsOut && !affectsIn && (
+                          <span className="ml-1 text-xs" style={{ color: "#dc2626" }}>◀</span>
+                        )}
                       </td>
                       <td className="py-3 pr-4">
                         <span className="text-xs px-2 py-0.5 rounded-full"
@@ -602,6 +694,40 @@ export default function MLModelsSection() {
                           {normalizeType(a.type)}
                         </span>
                       </td>
+                      {/* Feature column */}
+                      <td className="py-3 pr-4">
+                        <span className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-lg font-semibold"
+                          style={{ background: `${featColor}15`, color: featColor, border: `1px solid ${featColor}35` }}>
+                          <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: featColor }} />
+                          {featLabel}
+                        </span>
+                      </td>
+
+                      {/* Baseline column */}
+                      <td className="py-3 pr-4">
+                        <div className="space-y-1.5">
+                          {baselineRows.map(b => {
+                            const pct     = b.mean > 0 ? ((b.anomVal - b.mean) / b.mean) * 100 : 0;
+                            const isUp    = pct >= 0;
+                            const pctCol  = Math.abs(pct) > 50 ? "#dc2626" : Math.abs(pct) > 20 ? "#f97316" : "#eab308";
+                            return (
+                              <div key={b.label} className="flex items-center gap-2">
+                                <span className="text-xs font-mono w-6 flex-shrink-0" style={{ color: "#555" }}>{b.label}</span>
+                                <div className="flex flex-col min-w-0">
+                                  <span className="text-xs font-mono" style={{ color: "#666" }}>
+                                    moy. <span style={{ color: b.color }}>{b.mean.toFixed(3)}</span> Mbps
+                                  </span>
+                                  <span className="text-xs font-mono font-bold" style={{ color: pctCol }}>
+                                    {isUp ? "▲" : "▼"} {Math.abs(pct).toFixed(1)}% vs moy.
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                          {baselineRows.length === 0 && <span style={{ color: "#333" }}>—</span>}
+                        </div>
+                      </td>
+
                       <td className="py-3 pr-4">
                         <span className="text-xs font-mono" style={{ color: "#777" }}>
                           {Number(a.score).toFixed(4)}
