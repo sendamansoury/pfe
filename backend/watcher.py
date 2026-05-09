@@ -25,6 +25,9 @@ def _touch():
 
 # ── Partial re-seed helpers ───────────────────────────────────────────────────
 
+_reseed_lock = threading.Lock()
+
+
 def _reseed_forecast(db_factory, mdl, seed_mod):
     """Re-seed ARIMA + SARIMA forecast_series and sarima_history."""
     db = db_factory()
@@ -108,6 +111,8 @@ def _reseed_autoencoder(db_factory, mdl, seed_mod):
 
 def _reseed_anomalies(db_factory, mdl, seed_mod):
     """Re-seed anomaly_events + historical_anomalies (LSTM-AE, IF, Z-Score outputs)."""
+    if not _reseed_lock.acquire(blocking=False):
+        return  # another reseed already running — skip duplicate
     db = db_factory()
     try:
         db.query(mdl.AnomalyEvent).delete()
@@ -123,6 +128,7 @@ def _reseed_anomalies(db_factory, mdl, seed_mod):
         print(f"[WATCH ERROR] anomalies: {exc}")
     finally:
         db.close()
+        _reseed_lock.release()
 
 
 def _reseed_lstm_anomalies(db_factory, mdl, seed_mod):

@@ -1,12 +1,31 @@
 import { useMemo, useState } from "react";
 import { Activity, Database, Link2, Network, Upload } from "lucide-react";
-import { CircleMarker, MapContainer, Polyline, Popup, TileLayer, Tooltip as MapTooltip } from "react-leaflet";
+import L from "leaflet";
+import { CircleMarker, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip as MapTooltip } from "react-leaflet";
 import {
   lstmForecastingInfo, LINK_STATUS, NODES,
 } from "../data/realData";
 import { useData } from "../context/DataContext";
 
 const ORANGE = "#FF6600";
+
+const ROUTER_ICON = L.divIcon({
+  className: "",
+  iconSize: [38, 38],
+  iconAnchor: [19, 19],
+  popupAnchor: [0, -22],
+  html: `<svg xmlns="http://www.w3.org/2000/svg" width="38" height="38" viewBox="0 0 38 38">
+    <circle cx="19" cy="19" r="18" fill="#FF6600" stroke="white" stroke-width="2"/>
+    <rect x="9" y="15" width="20" height="9" rx="2" fill="white"/>
+    <rect x="12" y="18" width="3" height="3" rx="0.8" fill="#FF6600"/>
+    <rect x="17.5" y="18" width="3" height="3" rx="0.8" fill="#FF6600"/>
+    <rect x="23" y="18" width="3" height="3" rx="0.8" fill="#FF6600"/>
+    <line x1="14" y1="15" x2="12" y2="9" stroke="white" stroke-width="1.8" stroke-linecap="round"/>
+    <line x1="24" y1="15" x2="26" y2="9" stroke="white" stroke-width="1.8" stroke-linecap="round"/>
+    <circle cx="12" cy="8.5" r="1.5" fill="white"/>
+    <circle cx="26" cy="8.5" r="1.5" fill="white"/>
+  </svg>`,
+});
 
 const LINK_DEFS = [
   { from: "GAB_0012", to: "GAB_0016", key: "GAB_0012→GAB_0016" },
@@ -40,7 +59,12 @@ export default function OverviewSection() {
   const datasetEnd   = lstmForecastingInfo.dataEnd;
 
   const interfacesRows = useMemo(() => {
-    return prophetAlerts.map((item) => {
+    const seen = new Set<string>();
+    return prophetAlerts.filter(item => {
+      if (seen.has(item.liaison)) return false;
+      seen.add(item.liaison);
+      return true;
+    }).map((item) => {
       const [from, to] = item.liaison.split("→");
       const idx = prophetAlerts.findIndex((row: any) => row.liaison === item.liaison);
       const trafficMbps = Number((item.max_pct * 1.25 + idx * 2.1).toFixed(1));
@@ -101,25 +125,7 @@ export default function OverviewSection() {
     <div className="space-y-4">
 
       {/* Banner */}
-      <div className="rounded-2xl px-5 py-3 flex items-center gap-4"
-        style={{ background: "linear-gradient(135deg,rgba(255,102,0,0.10),rgba(255,140,0,0.04))", border: "1px solid rgba(255,102,0,0.2)" }}>
-        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-          style={{ background: "linear-gradient(135deg,#FF6600,#FF8C00)", boxShadow: "0 4px 12px rgba(255,102,0,0.35)" }}>
-          <span className="text-white font-black text-xs">OT</span>
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="font-bold text-sm" style={{ color: "#FF8C00" }}>Orange Tunisie — Network Operations Center</p>
-          <p className="text-xs mt-0.5" style={{ color: "#555" }}>
-            Réseau Backhaul/Backbone · 3 nœuds · 6 liaisons GAB · Période {lstmForecastingInfo.period}
-          </p>
-        </div>
-        <div className="hidden md:flex items-center gap-2 flex-shrink-0">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span className="text-xs font-semibold text-emerald-400">Surveillance active</span>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 xl:grid-cols-5 gap-4">
+<div className="grid grid-cols-1 xl:grid-cols-5 gap-4">
         <div className="xl:col-span-3 rounded-2xl p-4" style={{ background: "#141414", border: "1px solid #1f1f1f" }}>
           <div className="flex items-center justify-between mb-3">
             <p className="text-sm font-semibold" style={{ color: "#f5f5f5" }}>Acceul — Topologie Tunisie</p>
@@ -161,21 +167,6 @@ export default function OverviewSection() {
                     <MapTooltip sticky>
                       <span style={{ fontSize: "11px", fontWeight: 700 }}>{key} — {status.statut}</span>
                     </MapTooltip>
-                    {row && (
-                      <Popup>
-                        <div style={{ minWidth: "220px", fontSize: "12px", lineHeight: 1.4 }}>
-                          <p style={{ fontWeight: 700, marginBottom: "6px" }}>{row.interface}</p>
-                          <p><b>Routeurs:</b> {row.from} {"->"} {row.to}</p>
-                          <p><b>Trafic:</b> {row.trafficMbps} Mbps</p>
-                          <p><b>Latence:</b> {row.latencyMs} ms</p>
-                          <p><b>Packet loss:</b> {row.packetLossPct}%</p>
-                          <p><b>Disponibilite:</b> {row.availabilityPct}%</p>
-                          <p><b>Statut:</b> {row.active ? "Active" : "Non active"}</p>
-                          <p><b>Debut data:</b> {row.dataStart}</p>
-                          <p><b>Fin data:</b> {row.dataEnd}</p>
-                        </div>
-                      </Popup>
-                    )}
                   </Polyline>
                 );
               })}
@@ -205,18 +196,24 @@ export default function OverviewSection() {
               })}
 
               {Object.values(NODES).map((node) => (
-                <CircleMarker
+                <Marker
                   key={node.id}
-                  center={[node.lat, node.lon]}
-                  radius={10}
-                  pathOptions={{ color: ORANGE, fillColor: "#111", fillOpacity: 0.9, weight: 3 }}
+                  position={[node.lat, node.lon]}
+                  icon={ROUTER_ICON}
                 >
-                  <MapTooltip direction="top" offset={[0, -8]}>
+                  <MapTooltip direction="top" offset={[0, -22]}>
                     <span style={{ fontSize: "11px", fontWeight: 700 }}>
                       {node.id} ({node.city})
                     </span>
                   </MapTooltip>
-                </CircleMarker>
+                  <Popup>
+                    <div style={{ fontSize: "12px", lineHeight: 1.6 }}>
+                      <p style={{ fontWeight: 800, marginBottom: "4px", fontSize: "13px" }}>{node.id}</p>
+                      <p style={{ color: "#555", marginBottom: "4px" }}>Ville : <b style={{ color: "#222" }}>{node.city}</b></p>
+                      <p>Statut : <b style={{ color: "#22c55e" }}>✓ Actif</b></p>
+                    </div>
+                  </Popup>
+                </Marker>
               ))}
             </MapContainer>
           </div>

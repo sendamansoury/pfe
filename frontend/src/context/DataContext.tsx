@@ -200,7 +200,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setState((s) => ({ ...s, refresh: () => fetchAll(true) }));
   }, []);
 
-  // Poll /api/last-updated every 2 s — refetch all data only when DB changed
+  // Poll /api/last-updated every 30 s — refetch only when DB content changed
   useEffect(() => {
     const id = setInterval(async () => {
       try {
@@ -213,7 +213,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       } catch {
         // backend offline — ignore silently
       }
-    }, 2_000);
+    }, 30_000);
     return () => clearInterval(id);
   }, []);
 

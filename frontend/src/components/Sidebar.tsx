@@ -1,14 +1,17 @@
+import { useState, useEffect, useRef } from "react";
 import {
   LayoutDashboard, Activity, Brain,
-  ChevronRight, TrendingUp, Bell,
+  ChevronRight, TrendingUp, Bell, LogOut, Shield, Wrench, Users,
 } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
 
 interface SidebarProps {
   activeSection: string;
   onSectionChange: (section: string) => void;
+  allowedSections: string[];
 }
 
-const navGroups = [
+const ALL_NAV_GROUPS = [
   {
     label: "Surveillance",
     items: [
@@ -24,9 +27,56 @@ const navGroups = [
       { id: "anomalies",  label: "Alertes",                icon: Bell },
     ],
   },
+  {
+    label: "Administration",
+    items: [
+      { id: "users", label: "Gestion des Comptes", icon: Users },
+    ],
+  },
 ];
 
-export default function Sidebar({ activeSection, onSectionChange }: SidebarProps) {
+function useClockAndActivation() {
+  const activationRef = useRef(new Date());
+  const [now, setNow] = useState(new Date());
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const fmtDate = (d: Date) =>
+    d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" });
+  const fmtTime = (d: Date) =>
+    d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+  const elapsedSec = Math.floor((now.getTime() - activationRef.current.getTime()) / 1000);
+  const hh = Math.floor(elapsedSec / 3600);
+  const mm = Math.floor((elapsedSec % 3600) / 60);
+  const ss = elapsedSec % 60;
+  const uptime = hh > 0
+    ? `${hh}h ${String(mm).padStart(2,"0")}m ${String(ss).padStart(2,"0")}s`
+    : `${String(mm).padStart(2,"0")}m ${String(ss).padStart(2,"0")}s`;
+
+  return {
+    dateStr: fmtDate(now),
+    timeStr: fmtTime(now),
+    startTime: fmtTime(activationRef.current),
+    startDate: fmtDate(activationRef.current),
+    uptime,
+  };
+}
+
+export default function Sidebar({ activeSection, onSectionChange, allowedSections }: SidebarProps) {
+  const { user, logout } = useAuth();
+  const { dateStr, timeStr, startTime, startDate, uptime } = useClockAndActivation();
+
+  const visibleGroups = ALL_NAV_GROUPS.map(group => ({
+    ...group,
+    items: group.items.filter(item => allowedSections.includes(item.id)),
+  })).filter(group => group.items.length > 0);
+
+  const isAdmin = user?.role === "admin";
+
   return (
     <aside className="fixed left-0 top-0 h-full w-64 flex flex-col z-50"
       style={{ background: "#141414", borderRight: "1px solid #1f1f1f" }}>
@@ -57,18 +107,20 @@ export default function Sidebar({ activeSection, onSectionChange }: SidebarProps
       </div>
 
       {/* Live status */}
-      <div className="mx-3 mt-3 px-3 py-2 rounded-lg flex items-center gap-2"
-        style={{ background: "#111", border: "1px solid #1f1f1f" }}>
-        <span className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse inline-block flex-shrink-0" />
-        <div className="min-w-0">
-          <p className="text-xs font-medium text-emerald-400">Surveillance Active</p>
-          <p className="text-xs truncate" style={{ color: "#444" }}>Dernière analyse: il y a 2 min</p>
+      <div className="mx-3 mt-3 px-3 py-2 rounded-lg"
+        style={{ background: "#0d1a0d", border: "1px solid #1a2e1a" }}>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <span className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse flex-shrink-0" />
+            <span className="text-xs font-bold text-emerald-400">Surveillance Active</span>
+          </div>
+          <span className="text-xs font-mono font-bold" style={{ color: "#4ade80" }}>{uptime}</span>
         </div>
       </div>
 
       {/* Nav */}
       <nav className="flex-1 px-2 mt-3 overflow-y-auto space-y-4 pb-4">
-        {navGroups.map((group) => (
+        {visibleGroups.map((group) => (
           <div key={group.label}>
             <p className="text-xs uppercase font-semibold tracking-widest px-3 py-1.5" style={{ color: "#333" }}>
               {group.label}
@@ -98,17 +150,43 @@ export default function Sidebar({ activeSection, onSectionChange }: SidebarProps
         ))}
       </nav>
 
-      {/* Footer */}
-      <div className="px-2 pb-3 pt-3" style={{ borderTop: "1px solid #1f1f1f" }}>
-        <div className="flex items-center gap-3 px-3">
+      {/* User footer */}
+      <div className="px-2 pb-3 pt-3 space-y-2" style={{ borderTop: "1px solid #1f1f1f" }}>
+        {/* Role badge */}
+        <div className="mx-1 px-3 py-1.5 rounded-lg flex items-center gap-2"
+          style={{
+            background: isAdmin ? "rgba(255,102,0,0.08)" : "rgba(34,197,94,0.08)",
+            border: `1px solid ${isAdmin ? "rgba(255,102,0,0.2)" : "rgba(34,197,94,0.2)"}`,
+          }}>
+          {isAdmin
+            ? <Shield size={12} style={{ color: "#FF8C00" }} />
+            : <Wrench size={12} style={{ color: "#22c55e" }} />}
+          <span className="text-xs font-semibold" style={{ color: isAdmin ? "#FF8C00" : "#22c55e" }}>
+            {isAdmin ? "Administrateur" : "Ingénieur"}
+          </span>
+        </div>
+
+        {/* User info + logout */}
+        <div className="flex items-center gap-2 px-1">
           <div className="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0"
             style={{ background: "linear-gradient(135deg, #FF6600, #FF8C00)" }}>
-            <span className="text-white text-xs font-bold">OT</span>
+            <span className="text-white text-xs font-bold">
+              {user?.username?.slice(0, 2).toUpperCase() ?? "OT"}
+            </span>
           </div>
-          <div className="min-w-0">
-            <p className="text-xs font-medium truncate" style={{ color: "#999" }}>Admin Réseau</p>
-            <p className="text-xs truncate" style={{ color: "#444" }}>noc@orange.tn</p>
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-medium truncate" style={{ color: "#999" }}>{user?.username ?? "Utilisateur"}</p>
+            <p className="text-xs truncate" style={{ color: "#444" }}>{user?.email ?? ""}</p>
           </div>
+          <button
+            onClick={logout}
+            title="Se déconnecter"
+            className="p-1.5 rounded-lg transition-all flex-shrink-0"
+            style={{ color: "#444", background: "#111", border: "1px solid #222" }}
+            onMouseEnter={e => { e.currentTarget.style.color = "#ef4444"; e.currentTarget.style.borderColor = "rgba(239,68,68,0.3)"; }}
+            onMouseLeave={e => { e.currentTarget.style.color = "#444"; e.currentTarget.style.borderColor = "#222"; }}>
+            <LogOut size={13} />
+          </button>
         </div>
       </div>
     </aside>

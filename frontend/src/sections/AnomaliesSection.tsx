@@ -1,36 +1,33 @@
 import { useMemo, useState } from "react";
 import {
-  AlertTriangle, Bell, Brain, Sigma, ShieldAlert, Activity,
-  TrendingUp, BarChart2, Waves, ChevronDown, ChevronUp, Clock,
+  AlertTriangle, TrendingUp, BarChart2, Waves, Activity,
+  Brain, Sigma, ShieldAlert, ChevronDown, ChevronUp,
 } from "lucide-react";
-import { ALL_LINKS, type LinkName } from "../data/realData";
+import { ALL_LINKS } from "../data/realData";
 import { useData, type LSTMForecastPredictionRow } from "../context/DataContext";
 
 // ── Model configs ─────────────────────────────────────────────────────────────
 
 const DETECTION_MODELS = [
-  { id: "Z-Score",          color: "#22c55e", Icon: Sigma      },
-  { id: "Isolation Forest", color: "#06b6d4", Icon: ShieldAlert },
-  { id: "Autoencoder",      color: "#FF6600", Icon: Activity   },
-  { id: "LSTM Autoencoder", color: "#8b5cf6", Icon: Brain      },
+  { id: "Z-Score",          color: "#22c55e", Icon: Sigma,       label: "Z-Score"          },
+  { id: "Isolation Forest", color: "#06b6d4", Icon: ShieldAlert, label: "Isolation Forest" },
+  { id: "Autoencoder",      color: "#FF6600", Icon: Activity,    label: "Autoencoder"      },
+  { id: "LSTM Autoencoder", color: "#8b5cf6", Icon: Brain,       label: "LSTM Autoencoder" },
 ] as const;
 
 const PREDICTION_MODELS = [
-  { id: "ARIMA",            color: "#22c55e", Icon: BarChart2  },
-  { id: "SARIMA",           color: "#06b6d4", Icon: Waves      },
-  { id: "Prophet",          color: "#f97316", Icon: TrendingUp },
-  { id: "LSTM Forecasting", color: "#8b5cf6", Icon: Activity   },
+  { id: "ARIMA",            color: "#22c55e", Icon: BarChart2,   label: "ARIMA"            },
+  { id: "SARIMA",           color: "#06b6d4", Icon: Waves,       label: "SARIMA"           },
+  { id: "Prophet",          color: "#f97316", Icon: TrendingUp,  label: "Prophet"          },
+  { id: "LSTM Forecasting", color: "#8b5cf6", Icon: Activity,    label: "LSTM Forecasting" },
 ] as const;
-
-type DetModelId  = typeof DETECTION_MODELS[number]["id"];
-type PredModelId = typeof PREDICTION_MODELS[number]["id"];
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function sameLink(a: string, b: string): boolean {
   const norm = (s: string) => {
-    const nodes = (s.match(/GAB_?\d{4}/g) ?? []).map(n => n.replace(/^GAB_?/, "GAB_"));
-    return nodes.length >= 2 ? `${nodes[0]}→${nodes[1]}` : s.trim();
+    const n = (s.match(/GAB_?\d{4}/g) ?? []).map(x => x.replace(/^GAB_?/, "GAB_"));
+    return n.length >= 2 ? `${n[0]}→${n[1]}` : s.trim();
   };
   return norm(a) === norm(b);
 }
@@ -45,121 +42,82 @@ function classifyPct(v: number, p90: number): string {
 }
 
 const CONG_COLOR: Record<string, string> = {
-  Normal: "#22c55e", Attention: "#f97316", Alerte: "#ef4444", Critique: "#dc2626",
+  Alerte: "#ef4444", Critique: "#dc2626",
 };
 
-// ── Expandable detection alert card ──────────────────────────────────────────
+// ── Short link label ──────────────────────────────────────────────────────────
 
-const SEV_COLORS: Record<string, { bg: string; fg: string; border: string; halo: string }> = {
-  Critique: { bg: "rgba(220,38,38,0.2)",   fg: "#dc2626", border: "rgba(220,38,38,0.4)",  halo: "rgba(220,38,38,0.15)" },
-  Modere:   { bg: "rgba(249,115,22,0.2)",  fg: "#f97316", border: "rgba(249,115,22,0.4)", halo: "rgba(249,115,22,0.12)" },
-  Faible:   { bg: "rgba(234,179,8,0.2)",   fg: "#eab308", border: "rgba(234,179,8,0.4)",  halo: "rgba(234,179,8,0.10)" },
-};
+function shortLink(lk: string): string {
+  const m = lk.match(/GAB_?(\d{4}).*GAB_?(\d{4})/);
+  return m ? `${m[1]}→${m[2]}` : lk;
+}
 
-const SEV_LABELS: Record<string, string> = {
-  Critique: "Critique — Action immédiate requise",
-  Modere:   "Modéré — Surveiller de près",
-  Faible:   "Faible — Aucune action urgente",
-};
+// ── Expandable prediction detail card ────────────────────────────────────────
 
-function DetCard({ a }: { a: any }) {
+function PredDetailCard({ row, color }: { row: any; color: string }) {
   const [open, setOpen] = useState(false);
-  const inMatch  = a.description?.match(/IN ([\d.]+) Mbps/);
-  const outMatch = a.description?.match(/OUT ([\d.]+) Mbps/);
-  const sev = SEV_COLORS[a.severity] ?? SEV_COLORS.Critique;
+  const value = row.forecast_mbps ?? row.yhat ?? row.predicted_mbps ?? 0;
+  const p90   = row.p90 ?? 0;
+  const pct   = row.pct_p90 ?? (p90 > 0 ? (value / p90) * 100 : 0);
+  const dir   = row.direction ?? "—";
+  const date  = row.date ?? (row.timestamp ? row.timestamp.slice(0, 10) : "—");
+  const hour  = row.hour ?? (row.timestamp ? row.timestamp.slice(11, 16) : "—");
+
   return (
-    <div className="rounded-xl overflow-hidden"
-      style={{ background: sev.halo.replace("0.15", "0.07"), border: `1px solid ${sev.border.replace("0.4", "0.25")}` }}>
-      <div className="px-4 py-3 flex items-start gap-3 cursor-pointer" onClick={() => setOpen(v => !v)}>
-        <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5"
-          style={{ background: sev.halo }}>
-          <AlertTriangle size={14} style={{ color: sev.fg }} />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2 mb-1">
-            <span className="text-xs font-bold font-mono" style={{ color: "#fca5a5" }}>
-              {a.timestamp}
-            </span>
-            <span className="text-xs px-2 py-0.5 rounded-full font-bold"
-              style={{ background: sev.bg, color: sev.fg, border: `1px solid ${sev.border}` }}>
-              {a.severity ?? "Critique"}
-            </span>
-            {a.type && (
-              <span className="text-xs px-2 py-0.5 rounded-full"
-                style={{ background: "#111", color: "#888", border: "1px solid #222" }}>
-                {a.type}
-              </span>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
-            <span style={{ color: "#666" }}>Score : <span style={{ color: "#ef4444", fontFamily: "monospace" }}>{Number(a.score).toFixed(4)}</span></span>
-            {inMatch && (
-              <span className="font-mono font-semibold" style={{ color: "#6366f1" }}>
-                ↓ {parseFloat(inMatch[1]).toFixed(2)} Mbps
-              </span>
-            )}
-            {outMatch && (
-              <span className="font-mono font-semibold" style={{ color: "#22c55e" }}>
-                ↑ {parseFloat(outMatch[1]).toFixed(2)} Mbps
-              </span>
-            )}
-            {!inMatch && !outMatch && a.description && (
-              <span style={{ color: "#555" }}>{a.description}</span>
-            )}
-          </div>
-        </div>
-        <button className="flex-shrink-0 mt-1" style={{ color: "#444" }}>
-          {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+    <div className="rounded-lg overflow-hidden mt-1"
+      style={{ background: `${color}07`, border: `1px solid ${color}22` }}>
+      <div className="px-3 py-2 flex items-center gap-2 cursor-pointer"
+        onClick={() => setOpen(v => !v)}>
+        <span className="text-xs px-1.5 py-0.5 rounded font-bold flex-shrink-0"
+          style={{ background: `${color}20`, color, border: `1px solid ${color}40` }}>
+          {row.congestion}
+        </span>
+        <span className="text-xs font-mono flex-1 truncate" style={{ color: "#888" }}>
+          {date} {hour}
+          {dir !== "—" && <span style={{ color: "#555" }}> · {dir === "Inbound" ? "↓" : "↑"} {dir}</span>}
+        </span>
+        <span className="text-xs font-mono font-bold flex-shrink-0" style={{ color }}>
+          {Number(value).toFixed(2)} Mbps
+        </span>
+        <button style={{ color: "#444", flexShrink: 0 }}>
+          {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
         </button>
       </div>
       {open && (
-        <div className="px-4 pb-4 pt-0 ml-11 space-y-2">
-          <div className="rounded-lg px-3 py-2.5" style={{ background: "#0f0f0f", border: "1px solid #1f1f1f" }}>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
-              <div>
-                <span style={{ color: "#555" }}>Interface</span>
-                <p className="font-mono font-bold mt-0.5" style={{ color: "#ccc" }}>{a.interface}</p>
-              </div>
-              <div>
-                <span style={{ color: "#555" }}>Score anomalie</span>
-                <p className="font-mono font-bold mt-0.5" style={{ color: "#ef4444" }}>{Number(a.score).toFixed(6)}</p>
-              </div>
-              <div>
-                <span style={{ color: "#555" }}>Trafic IN (Inbound)</span>
-                <p className="font-mono font-bold mt-0.5" style={{ color: "#6366f1" }}>
-                  {inMatch ? `${parseFloat(inMatch[1]).toFixed(4)} Mbps` : "—"}
-                </p>
-              </div>
-              <div>
-                <span style={{ color: "#555" }}>Trafic OUT (Outbound)</span>
-                <p className="font-mono font-bold mt-0.5" style={{ color: "#22c55e" }}>
-                  {outMatch ? `${parseFloat(outMatch[1]).toFixed(4)} Mbps` : "—"}
-                </p>
-              </div>
-              {a.device && (
-                <div>
-                  <span style={{ color: "#555" }}>Équipement</span>
-                  <p className="font-mono font-bold mt-0.5" style={{ color: "#aaa" }}>{a.device}</p>
-                </div>
-              )}
-              {a.type && (
-                <div>
-                  <span style={{ color: "#555" }}>Type d'anomalie</span>
-                  <p className="font-bold mt-0.5" style={{ color: "#888" }}>{a.type}</p>
-                </div>
-              )}
-              {a.status && (
-                <div>
-                  <span style={{ color: "#555" }}>Statut</span>
-                  <p className="font-bold mt-0.5" style={{ color: a.status === "active" ? "#ef4444" : a.status === "investigating" ? "#f97316" : "#22c55e" }}>
-                    {a.status}
-                  </p>
-                </div>
-              )}
+        <div className="px-3 pb-3">
+          <div className="rounded px-3 py-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs"
+            style={{ background: "#0f0f0f", border: "1px solid #1a1a1a" }}>
+            <div>
+              <span style={{ color: "#555" }}>Trafic prédit</span>
+              <p className="font-mono font-bold mt-0.5" style={{ color }}>{Number(value).toFixed(4)} Mbps</p>
+            </div>
+            <div>
+              <span style={{ color: "#555" }}>Seuil P90</span>
+              <p className="font-mono font-bold mt-0.5" style={{ color: "#f97316" }}>{Number(p90).toFixed(4)} Mbps</p>
+            </div>
+            <div>
+              <span style={{ color: "#555" }}>% P90</span>
+              <p className="font-mono font-bold mt-0.5" style={{ color }}>{pct.toFixed(2)}%</p>
+            </div>
+            <div>
+              <span style={{ color: "#555" }}>Direction</span>
+              <p className="font-bold mt-0.5" style={{ color: "#ccc" }}>{dir}</p>
+            </div>
+            {(row.yhat_lower != null || row.ci_lower != null) && (
               <div className="col-span-2">
-                <span style={{ color: "#555" }}>Sévérité</span>
-                <p className="font-bold mt-0.5" style={{ color: sev.fg }}>{SEV_LABELS[a.severity] ?? SEV_LABELS.Critique}</p>
+                <span style={{ color: "#555" }}>Intervalle de confiance</span>
+                <p className="font-mono mt-0.5" style={{ color: "#666" }}>
+                  [{Number(row.yhat_lower ?? row.ci_lower ?? 0).toFixed(3)} — {Number(row.yhat_upper ?? row.ci_upper ?? 0).toFixed(3)}]
+                </p>
               </div>
+            )}
+            <div className="col-span-2">
+              <span style={{ color: "#555" }}>Action recommandée</span>
+              <p className="mt-0.5" style={{ color: "#aaa" }}>
+                {row.congestion === "Critique"
+                  ? "Redistribuer le trafic immédiatement. Alerter l'équipe NOC."
+                  : "Surveiller avant l'heure de pointe."}
+              </p>
             </div>
           </div>
         </div>
@@ -168,101 +126,75 @@ function DetCard({ a }: { a: any }) {
   );
 }
 
-// ── Expandable prediction alert card ─────────────────────────────────────────
+// ── Expandable detection detail card ─────────────────────────────────────────
 
-function PredCard({ row, predModel }: { row: any; predModel: string }) {
+function DetDetailCard({ a }: { a: any }) {
   const [open, setOpen] = useState(false);
-  const color  = CONG_COLOR[row.congestion] ?? "#ef4444";
-  const hour   = row.hour ?? (row.timestamp ? row.timestamp.slice(11, 16) : "—");
-  const date   = row.date ?? (row.timestamp ? row.timestamp.slice(0, 10) : "—");
-  const value  = row.forecast_mbps ?? row.yhat ?? row.predicted_mbps ?? row.real ?? 0;
-  const p90    = row.p90 ?? 0;
-  const pct    = row.pct_p90 ?? (p90 > 0 ? (value / p90) * 100 : 0);
-  const dir    = row.direction ?? "—";
-  const link   = row.link ?? "";
+  const inMatch  = a.description?.match(/IN ([\d.]+) Mbps/);
+  const outMatch = a.description?.match(/OUT ([\d.]+) Mbps/);
   return (
-    <div className="rounded-xl overflow-hidden"
-      style={{ background: `${color}0a`, border: `1px solid ${color}30` }}>
-      <div className="px-4 py-3 flex items-start gap-3 cursor-pointer" onClick={() => setOpen(v => !v)}>
-        <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5"
-          style={{ background: `${color}18` }}>
-          <TrendingUp size={14} style={{ color }} />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2 mb-1">
-            <span className="text-xs font-bold font-mono" style={{ color: "#ddd" }}>
-              {date} {hour}
-            </span>
-            <span className="text-xs px-2 py-0.5 rounded-full font-bold"
-              style={{ background: `${color}20`, color, border: `1px solid ${color}45` }}>
-              {row.congestion}
-            </span>
-            {dir !== "—" && (
-              <span className="text-xs px-2 py-0.5 rounded-full"
-                style={{ background: "#111", color: "#777", border: "1px solid #222" }}>
-                {dir}
-              </span>
-            )}
-            {link && (
-              <span className="text-xs px-2 py-0.5 rounded-full font-mono"
-                style={{ background: "#0d0d0d", color: "#555", border: "1px solid #1e1e1e" }}>
-                {link}
-              </span>
-            )}
-          </div>
-          <p className="text-xs" style={{ color: "#666" }}>
-            Trafic prédit : <span className="font-mono font-bold" style={{ color }}>{Number(value).toFixed(4)} Mbps</span>
-            {p90 > 0 && <span className="ml-2" style={{ color: "#555" }}>· P90 = {Number(p90).toFixed(4)} · <span style={{ color }}>{pct.toFixed(1)}%</span></span>}
-          </p>
-        </div>
-        <button className="flex-shrink-0 mt-1" style={{ color: "#444" }}>
-          {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+    <div className="rounded-lg overflow-hidden mt-1"
+      style={{ background: "rgba(220,38,38,0.06)", border: "1px solid rgba(220,38,38,0.18)" }}>
+      <div className="px-3 py-2 flex items-center gap-2 cursor-pointer" onClick={() => setOpen(v => !v)}>
+        <span className="text-xs px-1.5 py-0.5 rounded font-bold flex-shrink-0"
+          style={{ background: "rgba(220,38,38,0.15)", color: "#dc2626", border: "1px solid rgba(220,38,38,0.3)" }}>
+          Critique
+        </span>
+        <span className="text-xs font-mono flex-1 truncate" style={{ color: "#888" }}>
+          {a.timestamp}
+        </span>
+        <span className="text-xs font-mono font-bold flex-shrink-0" style={{ color: "#ef4444" }}>
+          {Number(a.score).toFixed(3)}
+        </span>
+        <button style={{ color: "#444", flexShrink: 0 }}>
+          {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
         </button>
       </div>
       {open && (
-        <div className="px-4 pb-4 pt-0 ml-11">
-          <div className="rounded-lg px-3 py-2.5" style={{ background: "#0f0f0f", border: "1px solid #1f1f1f" }}>
-            <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
+        <div className="px-3 pb-3">
+          <div className="rounded px-3 py-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs"
+            style={{ background: "#0f0f0f", border: "1px solid #1a1a1a" }}>
+            <div>
+              <span style={{ color: "#555" }}>Interface</span>
+              <p className="font-mono font-bold mt-0.5" style={{ color: "#ccc" }}>{a.interface}</p>
+            </div>
+            <div>
+              <span style={{ color: "#555" }}>Score anomalie</span>
+              <p className="font-mono font-bold mt-0.5" style={{ color: "#ef4444" }}>{Number(a.score).toFixed(6)}</p>
+            </div>
+            {inMatch && (
               <div>
-                <span style={{ color: "#555" }}>Modèle</span>
-                <p className="font-bold mt-0.5" style={{ color: "#ccc" }}>{predModel}</p>
+                <span style={{ color: "#555" }}>Trafic IN</span>
+                <p className="font-mono font-bold mt-0.5" style={{ color: "#6366f1" }}>{parseFloat(inMatch[1]).toFixed(4)} Mbps</p>
               </div>
+            )}
+            {outMatch && (
               <div>
-                <span style={{ color: "#555" }}>Niveau congestion</span>
-                <p className="font-bold mt-0.5" style={{ color }}>{row.congestion}</p>
+                <span style={{ color: "#555" }}>Trafic OUT</span>
+                <p className="font-mono font-bold mt-0.5" style={{ color: "#22c55e" }}>{parseFloat(outMatch[1]).toFixed(4)} Mbps</p>
               </div>
+            )}
+            {a.device && (
               <div>
-                <span style={{ color: "#555" }}>Trafic prédit</span>
-                <p className="font-mono font-bold mt-0.5" style={{ color }}>{Number(value).toFixed(4)} Mbps</p>
+                <span style={{ color: "#555" }}>Équipement</span>
+                <p className="font-mono font-bold mt-0.5" style={{ color: "#aaa" }}>{a.device}</p>
               </div>
+            )}
+            {a.type && (
               <div>
-                <span style={{ color: "#555" }}>Seuil P90</span>
-                <p className="font-mono font-bold mt-0.5" style={{ color: "#f97316" }}>{Number(p90).toFixed(4)} Mbps</p>
+                <span style={{ color: "#555" }}>Type</span>
+                <p className="font-bold mt-0.5" style={{ color: "#888" }}>{a.type}</p>
               </div>
+            )}
+            {a.status && (
               <div>
-                <span style={{ color: "#555" }}>Utilisation</span>
-                <p className="font-mono font-bold mt-0.5" style={{ color }}>{pct.toFixed(2)}%</p>
+                <span style={{ color: "#555" }}>Statut</span>
+                <p className="font-bold mt-0.5" style={{ color: a.status === "active" ? "#ef4444" : "#f97316" }}>{a.status}</p>
               </div>
-              <div>
-                <span style={{ color: "#555" }}>Direction</span>
-                <p className="font-bold mt-0.5" style={{ color: "#ccc" }}>{dir}</p>
-              </div>
-              {(row.yhat_lower != null || row.ci_lower != null) && (
-                <div className="col-span-2">
-                  <span style={{ color: "#555" }}>Intervalle de confiance</span>
-                  <p className="font-mono mt-0.5" style={{ color: "#777" }}>
-                    [{Number(row.yhat_lower ?? row.ci_lower ?? 0).toFixed(4)} — {Number(row.yhat_upper ?? row.ci_upper ?? 0).toFixed(4)}] Mbps
-                  </p>
-                </div>
-              )}
-              <div className="col-span-2">
-                <span style={{ color: "#555" }}>Action recommandée</span>
-                <p className="mt-0.5" style={{ color: "#ccc" }}>
-                  {row.congestion === "Critique"
-                    ? "Redistribuer le trafic immédiatement. Alerter l'équipe NOC et préparer un plan de basculement."
-                    : "Surveiller la liaison et préparer une redistribution avant l'heure de pointe."}
-                </p>
-              </div>
+            )}
+            <div className="col-span-2">
+              <span style={{ color: "#555" }}>Action requise</span>
+              <p className="mt-0.5" style={{ color: "#aaa" }}>Anomalie critique — action immédiate requise.</p>
             </div>
           </div>
         </div>
@@ -276,27 +208,14 @@ function PredCard({ row, predModel }: { row: any; predModel: string }) {
 export default function AnomaliesSection() {
   const { anomalies, predictions, forecastSeries, lstmForecastAlerts, lstmForecastPredictions, trafficHourly } = useData();
 
-  const [selDetModel,  setSelDetModel]  = useState<DetModelId>("LSTM Autoencoder");
-  const [selPredModel, setSelPredModel] = useState<PredModelId>("Prophet");
-  const [selLink,      setSelLink]      = useState<LinkName>("GAB_0012→GAB_0016");
+  // expanded state for both columns
+  const [expandedDet,  setExpandedDet]  = useState<Record<string, boolean>>({});
+  const [expandedPred, setExpandedPred] = useState<Record<string, boolean>>({});
+  const toggleDet  = (key: string) => setExpandedDet(p  => ({ ...p, [key]: !p[key] }));
+  const togglePred = (key: string) => setExpandedPred(p => ({ ...p, [key]: !p[key] }));
 
-  const detCfg  = DETECTION_MODELS.find(m => m.id === selDetModel)!;
-  const predCfg = PREDICTION_MODELS.find(m => m.id === selPredModel)!;
-
-  // ── Critical anomalies for detection ────────────────────────────────────────
-  const criticalAnomalies = useMemo(() =>
-    (anomalies as any[])
-      .filter(a =>
-        a.model === selDetModel &&
-        sameLink(a.interface ?? "", selLink) &&
-        a.severity === "Critique"
-      )
-      .sort((a, b) => Number(b.score) - Number(a.score)),
-    [anomalies, selDetModel, selLink]
-  );
-
-  // ── Per-link p90 map from historical traffic (all links, fallback for ARIMA) ──
-  const allTrafficP90 = useMemo(() => {
+  // ── P90 fallback from traffic history ─────────────────────────────────────
+  const trafficP90 = useMemo(() => {
     const p = (arr: number[]) => arr.length ? [...arr].sort((a, b) => a - b)[Math.floor(arr.length * 0.9)] : 0;
     const map: Record<string, { in: number; out: number }> = {};
     ALL_LINKS.forEach(lk => {
@@ -306,237 +225,363 @@ export default function AnomaliesSection() {
     return map;
   }, [trafficHourly]);
 
-  // ── Alerte/Critique predictions — all links, last predicted window ────────────
-  const { alerts: congestionAlerts, predDay } = useMemo(() => {
-    // Prophet: all forecast rows in DB, all links
-    if (selPredModel === "Prophet") {
-      const alerts = predictions
-        .filter(p => p.congestion === "Alerte" || p.congestion === "Critique")
-        .sort((a, b) =>
-          a.date !== b.date ? a.date.localeCompare(b.date) :
-          a.hour !== b.hour ? a.hour.localeCompare(b.hour) :
-          (a.link ?? "").localeCompare(b.link ?? "")
-        );
-      const dates = [...new Set(predictions.map(p => p.date))].sort();
-      const label = dates.length > 1 ? `${dates[0]} → ${dates[dates.length - 1]}` : (dates[0] ?? "");
-      return { alerts, predDay: label };
-    }
-
-    // ARIMA/SARIMA: last 24 unique timestamps per link, all links combined
-    if (selPredModel === "ARIMA" || selPredModel === "SARIMA") {
-      const allAlerts: any[] = [];
-      let globalT0 = "", globalT1 = "";
+  // ── DETECTION: critical anomalies per model × link (count + rows) ────────
+  const detectionData = useMemo(() => {
+    const result: Record<string, Record<string, { count: number; rows: any[] }>> = {};
+    DETECTION_MODELS.forEach(m => {
+      result[m.id] = {};
       ALL_LINKS.forEach(lk => {
-        const rows = forecastSeries.filter(r => r.model_name === selPredModel && sameLink(r.link, lk));
+        const rows = (anomalies as any[]).filter(a =>
+          a.model === m.id &&
+          a.severity === "Critique" &&
+          sameLink(a.interface ?? "", lk)
+        ).sort((a: any, b: any) => Number(b.score) - Number(a.score));
+        result[m.id][lk] = { count: rows.length, rows };
+      });
+    });
+    return result;
+  }, [anomalies]);
+
+  // ── PREDICTION: Alerte/Critique rows per model × link ────────────────────
+  const predictionData = useMemo(() => {
+    const result: Record<string, Record<string, { alerte: number; critique: number; rows: any[] }>> = {};
+
+    PREDICTION_MODELS.forEach(m => {
+      result[m.id] = {};
+      ALL_LINKS.forEach(lk => {
+        result[m.id][lk] = { alerte: 0, critique: 0, rows: [] };
+      });
+    });
+
+    // Prophet
+    predictions
+      .filter(p => p.congestion === "Alerte" || p.congestion === "Critique")
+      .forEach(p => {
+        const lk = ALL_LINKS.find(l => sameLink(p.link ?? "", l));
+        if (!lk) return;
+        const cell = result["Prophet"][lk];
+        if (p.congestion === "Critique") cell.critique++; else cell.alerte++;
+        cell.rows.push({ ...p, predModel: "Prophet" });
+      });
+
+    // ARIMA + SARIMA — last 24 unique forecast timestamps only
+    (["ARIMA", "SARIMA"] as const).forEach(modelName => {
+      ALL_LINKS.forEach(lk => {
+        const rows = forecastSeries.filter(r => r.model_name === modelName && sameLink(r.link, lk));
         if (!rows.length) return;
-        const sortedTimes = [...new Set(rows.map(r => `${r.date}_${r.hour}`))].sort();
-        const last24 = new Set(sortedTimes.slice(-24));
-        const t0 = sortedTimes[sortedTimes.length - 24]?.slice(0, 10) ?? "";
-        const t1 = sortedTimes[sortedTimes.length - 1]?.slice(0, 10) ?? "";
-        if (!globalT0 || t0 < globalT0) globalT0 = t0;
-        if (!globalT1 || t1 > globalT1) globalT1 = t1;
-        const fallback = allTrafficP90[lk] ?? { in: 0, out: 0 };
-        const fbIn  = rows.find(r => r.p90 != null && (r.direction === "Inbound"  || !r.direction))?.p90 ?? fallback.in;
-        const fbOut = rows.find(r => r.p90 != null && r.direction === "Outbound")?.p90 ?? fbIn ?? fallback.out;
-        rows
-          .filter(r => last24.has(`${r.date}_${r.hour}`))
-          .forEach(r => {
-            const p90Val = r.p90 ?? (r.direction === "Outbound" ? fbOut : fbIn);
-            const cong = classifyPct(r.forecast_mbps, p90Val);
-            if (cong === "Alerte" || cong === "Critique") {
-              allAlerts.push({ ...r, congestion: cong, pct_p90: p90Val > 0 ? (r.forecast_mbps / p90Val) * 100 : 0, p90: p90Val });
-            }
-          });
+        const tsKey = (r: any) => `${String(r.date ?? "").trim()}|${String(r.hour ?? "").trim()}`;
+        const sortedTimes = [...new Set(rows.map(tsKey))].sort();
+        const last24Set = new Set(sortedTimes.slice(-24));
+        const fb    = trafficP90[lk] ?? { in: 0, out: 0 };
+        const fbIn  = rows.find(r => r.p90 != null && (r.direction === "Inbound" || !r.direction))?.p90 ?? fb.in;
+        const fbOut = rows.find(r => r.p90 != null && r.direction === "Outbound")?.p90 ?? fb.out;
+        rows.filter(r => last24Set.has(tsKey(r))).forEach(r => {
+          const p90Val = r.p90 ?? (r.direction === "Outbound" ? fbOut : fbIn);
+          const cong   = classifyPct(r.forecast_mbps, p90Val);
+          if (cong !== "Alerte" && cong !== "Critique") return;
+          const cell = result[modelName][lk];
+          if (cong === "Critique") cell.critique++; else cell.alerte++;
+          cell.rows.push({ ...r, congestion: cong, pct_p90: p90Val > 0 ? (r.forecast_mbps / p90Val) * 100 : 0, p90: p90Val, predModel: modelName });
+        });
       });
-      allAlerts.sort((a, b) => b.pct_p90 - a.pct_p90);
-      return { alerts: allAlerts, predDay: globalT0 === globalT1 ? globalT1 : `${globalT0} → ${globalT1}` };
-    }
+    });
 
-    // LSTM Forecasting: last 24 unique timestamps per link, all links combined
-    if (selPredModel === "LSTM Forecasting") {
-      const allAlerts: any[] = [];
-      let globalT0 = "", globalT1 = "";
+    // LSTM Forecasting — last 24 unique forecast timestamps only
+    ALL_LINKS.forEach(lk => {
+      const preds = (lstmForecastPredictions as LSTMForecastPredictionRow[]).filter(r => sameLink(r.link, lk));
+      if (!preds.length) return;
+      const tsKey = (r: any) => `${String(r.date ?? "").trim()}|${String(r.hour ?? "").trim()}`;
+      const sortedTimes = [...new Set(preds.map(tsKey))].sort();
+      const last24Set = new Set(sortedTimes.slice(-24));
+      const fb    = trafficP90[lk] ?? { in: 0, out: 0 };
+      const thrIn  = lstmForecastAlerts.find(r => sameLink(r.link, lk) && r.direction === "Inbound")?.threshold_mbps  ?? fb.in;
+      const thrOut = lstmForecastAlerts.find(r => sameLink(r.link, lk) && r.direction === "Outbound")?.threshold_mbps ?? fb.out;
+      preds.filter(r => last24Set.has(tsKey(r))).forEach(r => {
+        const thr  = r.direction === "Inbound" ? thrIn : thrOut;
+        const cong = classifyPct(r.predicted_mbps, thr);
+        if (cong !== "Alerte" && cong !== "Critique") return;
+        const cell = result["LSTM Forecasting"][lk];
+        if (cong === "Critique") cell.critique++; else cell.alerte++;
+        cell.rows.push({ ...r, congestion: cong, pct_p90: thr > 0 ? (r.predicted_mbps / thr) * 100 : 0, p90: thr, predModel: "LSTM Forecasting" });
+      });
+    });
+
+    // Sort rows inside each cell: Critique first, then pct_p90 desc
+    Object.values(result).forEach(byLink =>
+      Object.values(byLink).forEach(cell =>
+        cell.rows.sort((a, b) => {
+          if (a.congestion !== b.congestion) return a.congestion === "Critique" ? -1 : 1;
+          return (b.pct_p90 ?? 0) - (a.pct_p90 ?? 0);
+        })
+      )
+    );
+
+    return result;
+  }, [predictions, forecastSeries, lstmForecastAlerts, lstmForecastPredictions, trafficP90]);
+
+  // ── Totals for summary bar ────────────────────────────────────────────────
+  const totalDetCritique = useMemo(() =>
+    DETECTION_MODELS.reduce((s, m) =>
+      s + ALL_LINKS.reduce((ss, lk) => ss + (detectionData[m.id]?.[lk]?.count ?? 0), 0), 0),
+    [detectionData]);
+
+  const { totalPredAlerte, totalPredCritique } = useMemo(() => {
+    let a = 0, c = 0;
+    PREDICTION_MODELS.forEach(m =>
       ALL_LINKS.forEach(lk => {
-        const preds = (lstmForecastPredictions as LSTMForecastPredictionRow[]).filter(r => sameLink(r.link, lk));
-        if (!preds.length) return;
-        const sortedTimes = [...new Set(preds.map(r => `${r.date}_${r.hour}`))].sort();
-        const last24 = new Set(sortedTimes.slice(-24));
-        const t0 = sortedTimes[sortedTimes.length - 24]?.slice(0, 10) ?? "";
-        const t1 = sortedTimes[sortedTimes.length - 1]?.slice(0, 10) ?? "";
-        if (!globalT0 || t0 < globalT0) globalT0 = t0;
-        if (!globalT1 || t1 > globalT1) globalT1 = t1;
-        const meta  = lstmForecastAlerts.filter(r => sameLink(r.link, lk));
-        const fallback = allTrafficP90[lk] ?? { in: 0, out: 0 };
-        const thrIn  = meta.find(r => r.direction === "Inbound")?.threshold_mbps  ?? fallback.in;
-        const thrOut = meta.find(r => r.direction === "Outbound")?.threshold_mbps ?? fallback.out;
-        preds
-          .filter(r => last24.has(`${r.date}_${r.hour}`))
-          .forEach(r => {
-            const thr  = r.direction === "Inbound" ? thrIn : thrOut;
-            const cong = classifyPct(r.predicted_mbps, thr);
-            if (cong === "Alerte" || cong === "Critique") {
-              allAlerts.push({ ...r, congestion: cong, pct_p90: thr > 0 ? (r.predicted_mbps / thr) * 100 : 0, p90: thr });
-            }
-          });
-      });
-      allAlerts.sort((a, b) => b.pct_p90 - a.pct_p90);
-      return { alerts: allAlerts, predDay: globalT0 === globalT1 ? globalT1 : `${globalT0} → ${globalT1}` };
-    }
+        a += predictionData[m.id]?.[lk]?.alerte ?? 0;
+        c += predictionData[m.id]?.[lk]?.critique ?? 0;
+      })
+    );
+    return { totalPredAlerte: a, totalPredCritique: c };
+  }, [predictionData]);
 
-    return { alerts: [], predDay: "" };
-  }, [selPredModel, predictions, forecastSeries, lstmForecastAlerts, lstmForecastPredictions, allTrafficP90]);
-
-  // ── Render ───────────────────────────────────────────────────────────────────
+  // ── Render ────────────────────────────────────────────────────────────────
   return (
     <div className="space-y-5">
 
-      {/* ── 1. Detection model selector ─────────────────────────────────────── */}
-      <div className="rounded-2xl p-4" style={{ background: "#141414", border: "1px solid #222" }}>
-        <p className="text-xs font-semibold uppercase tracking-wide mb-3" style={{ color: "#444" }}>
-          Modèle de détection
-        </p>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-          {DETECTION_MODELS.map(m => {
-            const active = selDetModel === m.id;
-            return (
-              <button key={m.id} onClick={() => setSelDetModel(m.id)}
-                className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-all text-left"
-                style={active
-                  ? { background: `${m.color}15`, border: `1px solid ${m.color}50`, boxShadow: `0 0 14px ${m.color}15` }
-                  : { background: "#0d0d0d", border: "1px solid #1e1e1e" }}>
-                <div className="w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0"
-                  style={{ background: active ? `${m.color}22` : "#1a1a1a" }}>
-                  <m.Icon size={13} style={{ color: active ? m.color : "#555" }} />
-                </div>
-                <span className="text-xs font-semibold leading-tight" style={{ color: active ? m.color : "#555" }}>
-                  {m.id}
-                </span>
-              </button>
-            );
-          })}
+      {/* ── Summary bar ──────────────────────────────────────────────────── */}
+      <div className="grid grid-cols-3 gap-3">
+        <div className="rounded-xl px-4 py-3 flex items-center gap-3"
+          style={{ background: "rgba(220,38,38,0.08)", border: "1px solid rgba(220,38,38,0.22)" }}>
+          <AlertTriangle size={18} style={{ color: "#dc2626" }} />
+          <div>
+            <p className="text-2xl font-extrabold leading-none" style={{ color: "#dc2626" }}>{totalDetCritique}</p>
+            <p className="text-xs mt-0.5" style={{ color: "#666" }}>Anomalies critiques</p>
+          </div>
+        </div>
+        <div className="rounded-xl px-4 py-3 flex items-center gap-3"
+          style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.2)" }}>
+          <TrendingUp size={18} style={{ color: "#ef4444" }} />
+          <div>
+            <p className="text-2xl font-extrabold leading-none" style={{ color: "#ef4444" }}>{totalPredAlerte}</p>
+            <p className="text-xs mt-0.5" style={{ color: "#666" }}>Congestion Alerte</p>
+          </div>
+        </div>
+        <div className="rounded-xl px-4 py-3 flex items-center gap-3"
+          style={{ background: "rgba(220,38,38,0.1)", border: "1px solid rgba(220,38,38,0.28)" }}>
+          <TrendingUp size={18} style={{ color: "#dc2626" }} />
+          <div>
+            <p className="text-2xl font-extrabold leading-none" style={{ color: "#dc2626" }}>{totalPredCritique}</p>
+            <p className="text-xs mt-0.5" style={{ color: "#666" }}>Congestion Critique</p>
+          </div>
         </div>
       </div>
 
-      {/* ── 2. Prediction model selector ────────────────────────────────────── */}
-      <div className="rounded-2xl p-4" style={{ background: "#141414", border: "1px solid #222" }}>
-        <p className="text-xs font-semibold uppercase tracking-wide mb-3" style={{ color: "#444" }}>
-          Modèle de prédiction
-        </p>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-          {PREDICTION_MODELS.map(m => {
-            const active = selPredModel === m.id;
-            return (
-              <button key={m.id} onClick={() => setSelPredModel(m.id)}
-                className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl transition-all text-left"
-                style={active
-                  ? { background: `${m.color}15`, border: `1px solid ${m.color}50`, boxShadow: `0 0 14px ${m.color}15` }
-                  : { background: "#0d0d0d", border: "1px solid #1e1e1e" }}>
-                <div className="w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0"
-                  style={{ background: active ? `${m.color}22` : "#1a1a1a" }}>
-                  <m.Icon size={13} style={{ color: active ? m.color : "#555" }} />
-                </div>
-                <span className="text-xs font-semibold leading-tight" style={{ color: active ? m.color : "#555" }}>
-                  {m.id}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ── 3. Liaison selector ─────────────────────────────────────────────── */}
-      <div className="rounded-2xl p-4" style={{ background: "#141414", border: "1px solid #222" }}>
-        <p className="text-xs font-semibold uppercase tracking-wide mb-3" style={{ color: "#444" }}>
-          Liaison
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {ALL_LINKS.map(link => {
-            const active = selLink === link;
-            return (
-              <button key={link} onClick={() => setSelLink(link as LinkName)}
-                className="text-xs px-3 py-1.5 rounded-lg font-mono font-semibold transition-all"
-                style={active
-                  ? { background: "#FF660020", color: "#FF6600", border: "1px solid #FF660050" }
-                  : { background: "#111", color: "#555", border: "1px solid #1e1e1e" }}>
-                {link}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ── 4. Two-column alerts ────────────────────────────────────────────── */}
+      {/* ── Two-column layout ─────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
 
-        {/* Detection alerts */}
+        {/* ══════════════ LEFT — DÉTECTION ══════════════ */}
         <div className="rounded-2xl overflow-hidden" style={{ background: "#141414", border: "1px solid #222" }}>
+          {/* Header */}
           <div className="px-5 py-4" style={{ borderBottom: "1px solid #1a1a1a" }}>
-            <div className="flex items-center gap-2 mb-1">
-              <div className="w-6 h-6 rounded-lg flex items-center justify-center"
-                style={{ background: `${detCfg.color}20` }}>
-                <detCfg.Icon size={13} style={{ color: detCfg.color }} />
-              </div>
-              <p className="text-sm font-bold" style={{ color: detCfg.color }}>
-                Anomalies Critiques — {selDetModel}
-              </p>
+            <div className="flex items-center gap-2">
+              <AlertTriangle size={15} style={{ color: "#dc2626" }} />
+              <p className="text-sm font-bold" style={{ color: "#f0f0f0" }}>Détection — Anomalies Critiques</p>
             </div>
-            <p className="text-xs" style={{ color: "#444" }}>
-              {selLink} · <span style={{ color: "#dc2626" }}>{criticalAnomalies.length}</span> anomalie{criticalAnomalies.length !== 1 ? "s" : ""} critique{criticalAnomalies.length !== 1 ? "s" : ""}
+            <p className="text-xs mt-1" style={{ color: "#444" }}>
+              Nombre d'anomalies de sévérité <span style={{ color: "#dc2626" }}>Critique</span> par modèle et par liaison
             </p>
           </div>
 
-          <div className="p-4">
-            {criticalAnomalies.length === 0 ? (
-              <div className="py-10 flex flex-col items-center gap-2">
-                <Bell size={28} style={{ color: "#333" }} />
-                <p className="text-sm" style={{ color: "#444" }}>Aucune anomalie critique</p>
-                <p className="text-xs" style={{ color: "#333" }}>
-                  {selDetModel} · {selLink}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
-                {criticalAnomalies.map((a: any) => (
-                  <DetCard key={a.id ?? a.timestamp} a={a} />
-                ))}
-              </div>
-            )}
+          <div className="p-4 space-y-4 max-h-[760px] overflow-y-auto">
+            {DETECTION_MODELS.map(m => {
+              const byLink = detectionData[m.id] ?? {};
+              const total  = ALL_LINKS.reduce((s, lk) => s + (byLink[lk]?.count ?? 0), 0);
+              const maxCnt = ALL_LINKS.reduce((mx, lk) => Math.max(mx, byLink[lk]?.count ?? 0), 1);
+              return (
+                <div key={m.id} className="rounded-xl overflow-hidden"
+                  style={{ background: "#0d0d0d", border: `1px solid ${total > 0 ? m.color + "30" : "#1e1e1e"}` }}>
+
+                  {/* Model header */}
+                  <div className="px-4 py-2.5 flex items-center justify-between"
+                    style={{ borderBottom: `1px solid ${total > 0 ? m.color + "18" : "#111"}` }}>
+                    <div className="flex items-center gap-2">
+                      <div className="w-6 h-6 rounded-lg flex items-center justify-center"
+                        style={{ background: `${m.color}18` }}>
+                        <m.Icon size={13} style={{ color: m.color }} />
+                      </div>
+                      <span className="text-xs font-bold" style={{ color: total > 0 ? m.color : "#555" }}>{m.label}</span>
+                    </div>
+                    <span className="text-xs font-extrabold px-2 py-0.5 rounded-full"
+                      style={{
+                        background: total > 0 ? "rgba(220,38,38,0.12)" : "#111",
+                        color: total > 0 ? "#dc2626" : "#444",
+                        border: `1px solid ${total > 0 ? "rgba(220,38,38,0.25)" : "#1e1e1e"}`,
+                      }}>
+                      {total} critique{total !== 1 ? "s" : ""}
+                    </span>
+                  </div>
+
+                  {/* Per-link rows with expand */}
+                  <div className="px-2 py-1.5 space-y-1">
+                    {ALL_LINKS.map(lk => {
+                      const cell     = byLink[lk] ?? { count: 0, rows: [] };
+                      const cnt      = cell.count;
+                      const key      = `${m.id}||${lk}`;
+                      const expanded = expandedDet[key] ?? false;
+                      return (
+                        <div key={lk}>
+                          <div
+                            className="flex items-center justify-between px-2 py-1.5 rounded-lg transition-all"
+                            style={{ background: cnt > 0 ? `${m.color}08` : "transparent", cursor: cnt > 0 ? "pointer" : "default" }}
+                            onClick={() => cnt > 0 && toggleDet(key)}
+                          >
+                            <span className="text-xs font-mono" style={{ color: cnt > 0 ? "#aaa" : "#444" }}>
+                              {shortLink(lk)}
+                            </span>
+                            {cnt > 0 ? (
+                              <div className="flex items-center gap-2">
+                                <div className="h-1.5 rounded-full" style={{ width: 50, background: "#1a1a1a" }}>
+                                  <div className="h-1.5 rounded-full"
+                                    style={{ width: `${Math.min(100, (cnt / maxCnt) * 100)}%`, background: m.color }} />
+                                </div>
+                                <span className="text-xs font-bold font-mono w-5 text-right" style={{ color: "#dc2626" }}>{cnt}</span>
+                                <button style={{ color: "#444" }}>
+                                  {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-xs" style={{ color: "#333" }}>—</span>
+                            )}
+                          </div>
+
+                          {/* Expanded detection details */}
+                          {expanded && cnt > 0 && (
+                            <div className="ml-2 mr-1 mb-1 space-y-0.5">
+                              {cell.rows.map((a: any) => (
+                                <DetDetailCard key={a.id ?? a.timestamp} a={a} />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
-        {/* Prediction alerts */}
+        {/* ══════════════ RIGHT — PRÉDICTION ══════════════ */}
         <div className="rounded-2xl overflow-hidden" style={{ background: "#141414", border: "1px solid #222" }}>
+          {/* Header */}
           <div className="px-5 py-4" style={{ borderBottom: "1px solid #1a1a1a" }}>
-            <div className="flex items-center gap-2 mb-1">
-              <div className="w-6 h-6 rounded-lg flex items-center justify-center"
-                style={{ background: `${predCfg.color}20` }}>
-                <predCfg.Icon size={13} style={{ color: predCfg.color }} />
-              </div>
-              <p className="text-sm font-bold" style={{ color: predCfg.color }}>
-                Congestion Alerte/Critique — {selPredModel}
-              </p>
+            <div className="flex items-center gap-2">
+              <TrendingUp size={15} style={{ color: "#ef4444" }} />
+              <p className="text-sm font-bold" style={{ color: "#f0f0f0" }}>Prédiction — Congestion Alerte / Critique</p>
             </div>
-            <p className="text-xs" style={{ color: "#444" }}>
-              Toutes liaisons{predDay && <span style={{ color: "#888" }}> · 📅 {predDay}</span>} · <span style={{ color: "#ef4444" }}>{congestionAlerts.length}</span> heure{congestionAlerts.length !== 1 ? "s" : ""} en dépassement seuil
+            <p className="text-xs mt-1" style={{ color: "#444" }}>
+              Heures en dépassement seuil par modèle et par liaison — cliquer pour voir les détails
             </p>
           </div>
 
-          <div className="p-4">
-            {congestionAlerts.length === 0 ? (
-              <div className="py-10 flex flex-col items-center gap-2">
-                <Clock size={28} style={{ color: "#333" }} />
-                <p className="text-sm" style={{ color: "#444" }}>Aucune congestion Alerte / Critique</p>
-                <p className="text-xs" style={{ color: "#333" }}>
-                  {selPredModel} · toutes liaisons{predDay && ` · ${predDay}`}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
-                {congestionAlerts.map((row: any, i: number) => (
-                  <PredCard key={`${row.date ?? ""}-${row.hour ?? ""}-${row.direction ?? ""}-${i}`} row={row} predModel={selPredModel} />
-                ))}
-              </div>
-            )}
+          <div className="p-4 space-y-4 max-h-[760px] overflow-y-auto">
+            {PREDICTION_MODELS.map(m => {
+              const byLink = predictionData[m.id] ?? {};
+              const totalA = ALL_LINKS.reduce((s, lk) => s + (byLink[lk]?.alerte ?? 0), 0);
+              const totalC = ALL_LINKS.reduce((s, lk) => s + (byLink[lk]?.critique ?? 0), 0);
+              const total  = totalA + totalC;
+              return (
+                <div key={m.id} className="rounded-xl overflow-hidden"
+                  style={{ background: "#0d0d0d", border: `1px solid ${total > 0 ? m.color + "30" : "#1e1e1e"}` }}>
+
+                  {/* Model header */}
+                  <div className="px-4 py-2.5 flex items-center justify-between"
+                    style={{ borderBottom: `1px solid ${total > 0 ? m.color + "18" : "#111"}` }}>
+                    <div className="flex items-center gap-2">
+                      <div className="w-6 h-6 rounded-lg flex items-center justify-center"
+                        style={{ background: `${m.color}18` }}>
+                        <m.Icon size={13} style={{ color: m.color }} />
+                      </div>
+                      <span className="text-xs font-bold" style={{ color: total > 0 ? m.color : "#555" }}>{m.label}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {totalC > 0 && (
+                        <span className="text-xs font-bold px-2 py-0.5 rounded-full"
+                          style={{ background: "rgba(220,38,38,0.12)", color: "#dc2626", border: "1px solid rgba(220,38,38,0.25)" }}>
+                          {totalC} Critique
+                        </span>
+                      )}
+                      {totalA > 0 && (
+                        <span className="text-xs font-bold px-2 py-0.5 rounded-full"
+                          style={{ background: "rgba(239,68,68,0.1)", color: "#ef4444", border: "1px solid rgba(239,68,68,0.22)" }}>
+                          {totalA} Alerte
+                        </span>
+                      )}
+                      {total === 0 && (
+                        <span className="text-xs px-2 py-0.5 rounded-full" style={{ background: "#111", color: "#333", border: "1px solid #1e1e1e" }}>
+                          0
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Per-link rows */}
+                  <div className="px-2 py-1.5 space-y-1">
+                    {ALL_LINKS.map(lk => {
+                      const cell    = byLink[lk] ?? { alerte: 0, critique: 0, rows: [] };
+                      const hasData = cell.alerte + cell.critique > 0;
+                      const key     = `${m.id}||${lk}`;
+                      const expanded = expandedPred[key] ?? false;
+
+                      return (
+                        <div key={lk}>
+                          <div
+                            className="flex items-center justify-between px-2 py-1.5 rounded-lg transition-all"
+                            style={{
+                              background: hasData ? `${m.color}08` : "transparent",
+                              cursor: hasData ? "pointer" : "default",
+                            }}
+                            onClick={() => hasData && togglePred(key)}
+                          >
+                            <span className="text-xs font-mono" style={{ color: hasData ? "#aaa" : "#444" }}>
+                              {shortLink(lk)}
+                            </span>
+
+                            {hasData ? (
+                              <div className="flex items-center gap-2">
+                                {cell.critique > 0 && (
+                                  <span className="text-xs font-bold px-1.5 py-0.5 rounded"
+                                    style={{ background: "rgba(220,38,38,0.15)", color: "#dc2626" }}>
+                                    {cell.critique} Critique
+                                  </span>
+                                )}
+                                {cell.alerte > 0 && (
+                                  <span className="text-xs font-bold px-1.5 py-0.5 rounded"
+                                    style={{ background: "rgba(239,68,68,0.12)", color: "#ef4444" }}>
+                                    {cell.alerte} Alerte
+                                  </span>
+                                )}
+                                <button style={{ color: "#444" }}>
+                                  {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-xs" style={{ color: "#333" }}>—</span>
+                            )}
+                          </div>
+
+                          {/* Expanded detail cards */}
+                          {expanded && hasData && (
+                            <div className="ml-2 mr-1 mb-1 space-y-0.5">
+                              {cell.rows.map((row: any, i: number) => (
+                                <PredDetailCard
+                                  key={`${row.date ?? ""}-${row.hour ?? ""}-${row.direction ?? ""}-${i}`}
+                                  row={row}
+                                  color={CONG_COLOR[row.congestion] ?? "#ef4444"}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 

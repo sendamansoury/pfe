@@ -408,9 +408,11 @@ export default function PredictionSection() {
       const clf = selectedModel === "SARIMA" ? classifySarima : classifyArima;
       chartData
         .filter((r: any) => r.predicted_in != null)
+        .slice(-24)
         .forEach((r: any) => { zeroIn[clf(r.predicted_in, arimaThresholdIn) as CongLevel]++; });
       chartData
         .filter((r: any) => r.predicted_out != null)
+        .slice(-24)
         .forEach((r: any) => { zeroOut[clf(r.predicted_out, arimaThresholdOut) as CongLevel]++; });
       return { in: zeroIn, out: zeroOut };
     }

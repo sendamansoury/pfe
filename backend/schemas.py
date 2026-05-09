@@ -3,6 +3,35 @@ from typing import Optional
 from pydantic import BaseModel
 
 
+# ── Auth schemas ──────────────────────────────────────────────────────────────
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class UserCreate(BaseModel):
+    username: str
+    email: str
+    password: str
+    role: str = "engineer"
+
+
+class UserOut(BaseModel):
+    id: int
+    username: str
+    email: str
+    role: str
+    created_at: Optional[str] = None
+    model_config = {"from_attributes": True}
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut
+
+
 class LSTMAnomalySchema(BaseModel):
     link: str
     n_test: int

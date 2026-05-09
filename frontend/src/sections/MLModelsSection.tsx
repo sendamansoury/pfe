@@ -446,7 +446,7 @@ export default function MLModelsSection() {
           {chartData.length === 0 ? (
             <div className="h-72 flex items-center justify-center flex-col gap-2">
               <p className="text-sm" style={{ color: "#333" }}>Aucune donnée — backend hors ligne</p>
-              <p className="text-xs" style={{ color: "#222" }}>Démarrez le backend sur le port 8001</p>
+              <p className="text-xs" style={{ color: "#222" }}>Démarrez le backend sur le port 8000</p>
             </div>
           ) : (
             <ResponsiveContainer width="100%" height={320}>
