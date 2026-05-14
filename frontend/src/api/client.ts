@@ -51,8 +51,8 @@ export const api = {
   getDevices:                 () => get<any[]>("/api/devices"),
   getTraffic:                 () => get<any[]>("/api/traffic"),
   getProphetHistory:          () => get<any[]>("/api/prophet-history"),
-  getForecastSeries:          () => get<any[]>("/api/forecast-series"),
+  getForecastSeries:          () => get<any[]>("/api/forecast-series?limit=4000"),
   getLSTMForecastAlerts:      () => get<any[]>("/api/lstm-forecast-alerts"),
-  getLSTMForecastPredictions: () => get<any[]>("/api/lstm-forecast-predictions"),
+  getLSTMForecastPredictions: () => get<any[]>("/api/lstm-forecast-predictions?limit=8000"),
   getLastUpdated:             () => get<{ ts: string }>("/api/last-updated"),
 };

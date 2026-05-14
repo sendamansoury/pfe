@@ -4,7 +4,8 @@ import {
 } from "lucide-react";
 import {
   XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, ReferenceLine, BarChart, Bar, Cell, LabelList,
+  ResponsiveContainer, ReferenceLine, ComposedChart, Line, Area,
+  BarChart, Bar, Cell, LabelList,
 } from "recharts";
 import { ALL_LINKS, type LinkName } from "../data/realData";
 import { useData, type LSTMForecastPredictionRow } from "../context/DataContext";
@@ -105,6 +106,13 @@ function shortLabel(date: string, hour: string): string {
   return `${date.slice(5).replace("-", "/")} ${hour}`;
 }
 
+function fmtMbps(v: number): string {
+  if (v >= 1000) return v.toFixed(0);
+  if (v >= 100)  return v.toFixed(1);
+  if (v >= 1)    return v.toFixed(2);
+  return v.toFixed(4);
+}
+
 // ─── Model config ─────────────────────────────────────────────────────────────
 
 type ForecastModel = "Prophet" | "LSTM Forecasting" | "ARIMA" | "SARIMA";
@@ -132,7 +140,7 @@ const ChartTooltip = ({ active, payload, label }: any) => {
             <span style={{ color: "#888" }}>{e.name}</span>
           </div>
           <span className="font-bold font-mono" style={{ color: "#f0f0f0" }}>
-            {typeof e.value === "number" ? e.value.toFixed(4) : e.value}
+            {typeof e.value === "number" ? fmtMbps(e.value) : e.value}
           </span>
         </div>
       ))}
@@ -163,6 +171,149 @@ function CongBar({ level, hours, total }: { level: CongLevel; hours: number; tot
   );
 }
 
+// ─── Timeline chart helper (real + forecast + CI band + P90 reference lines) ──
+
+const LC_CONG = {
+  Normal: "#6BCB77", Attention: "#FFD93D", Alerte: "#FF6B6B", Critique: "#FF0040",
+} as const;
+
+function ModelTimelineChart({
+  data, predKey, realKey, hiKey, loKey, dir, p90Val, hasCI = false,
+}: {
+  data: any[];
+  predKey: string;
+  realKey: string;
+  hiKey?: string;
+  loKey?: string;
+  dir: string;
+  p90Val: number;
+  hasCI?: boolean;
+}) {
+  const predColor = dir === "Inbound" ? "#00D4FF" : "#FF6B35";
+  const realColor = "#7d8597";
+  const rows = data
+    .filter((r: any) => r[realKey] != null || r[predKey] != null)
+    .slice(-72)
+    .map((r: any) => ({
+      ...r,
+      _ci_base: hasCI && loKey && r[loKey] != null ? Math.max(0, r[loKey]) : null,
+      _ci_diff:
+        hasCI && hiKey && loKey && r[hiKey] != null && r[loKey] != null
+          ? Math.max(0, r[hiKey] - r[loKey])
+          : null,
+    }));
+
+  if (!rows.length)
+    return (
+      <div className="flex items-center justify-center h-40" style={{ color: "#555", fontSize: 13 }}>
+        Aucune donnée disponible
+      </div>
+    );
+
+  const allVals: number[] = [];
+  rows.forEach((r: any) => {
+    if (r[realKey] != null) allVals.push(r[realKey]);
+    if (r[predKey] != null) allVals.push(r[predKey]);
+    if (hasCI && hiKey && r[hiKey] != null) allVals.push(r[hiKey]);
+  });
+  if (p90Val > 0) allVals.push(p90Val * 1.30);
+  const maxY = allVals.length ? Math.max(...allVals) * 1.05 : 1;
+  const n = rows.length;
+
+  return (
+    <ResponsiveContainer width="100%" height={240}>
+      <ComposedChart data={rows} margin={{ top: 20, right: 80, left: 0, bottom: 0 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#21262D" vertical={false} />
+        <XAxis
+          dataKey="label"
+          tick={{ fill: "#5a7a92", fontSize: 8 }}
+          tickLine={false}
+          axisLine={false}
+          interval={Math.max(0, Math.floor(n / 8) - 1)}
+        />
+        <YAxis
+          domain={[0, maxY]}
+          tick={{ fill: "#5a7a92", fontSize: 8 }}
+          axisLine={false}
+          tickLine={false}
+          width={80}
+          tickFormatter={fmtMbps}
+        />
+        <Tooltip content={<ChartTooltip />} />
+        {hasCI && (
+          <>
+            <Area
+              dataKey="_ci_base"
+              fill="transparent"
+              stroke="transparent"
+              stackId="ci"
+              isAnimationActive={false}
+              legendType="none"
+              connectNulls
+            />
+            <Area
+              dataKey="_ci_diff"
+              name="IC 95%"
+              fill={predColor}
+              fillOpacity={0.15}
+              stroke="transparent"
+              stackId="ci"
+              isAnimationActive={false}
+              connectNulls
+            />
+          </>
+        )}
+        <Line
+          type="monotone"
+          dataKey={realKey}
+          name="Réel"
+          stroke={realColor}
+          strokeWidth={1.5}
+          dot={false}
+          connectNulls
+        />
+        <Line
+          type="monotone"
+          dataKey={predKey}
+          name="Prévu"
+          stroke={predColor}
+          strokeWidth={2}
+          dot={false}
+          connectNulls
+          strokeDasharray="5 3"
+        />
+        {p90Val > 0 && (
+          <ReferenceLine
+            y={p90Val}
+            stroke={LC_CONG.Attention}
+            strokeDasharray="4 3"
+            strokeWidth={1}
+            label={{ value: "P90", fill: LC_CONG.Attention, fontSize: 7, position: "insideTopRight" }}
+          />
+        )}
+        {p90Val > 0 && (
+          <ReferenceLine
+            y={p90Val * 1.10}
+            stroke={LC_CONG.Alerte}
+            strokeDasharray="4 3"
+            strokeWidth={1}
+            label={{ value: "110%", fill: LC_CONG.Alerte, fontSize: 7, position: "insideTopRight" }}
+          />
+        )}
+        {p90Val > 0 && (
+          <ReferenceLine
+            y={p90Val * 1.25}
+            stroke={LC_CONG.Critique}
+            strokeDasharray="5 3"
+            strokeWidth={1.5}
+            label={{ value: "125%", fill: LC_CONG.Critique, fontSize: 7, position: "insideTopRight" }}
+          />
+        )}
+      </ComposedChart>
+    </ResponsiveContainer>
+  );
+}
+
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function PredictionSection() {
@@ -186,6 +337,7 @@ export default function PredictionSection() {
   }, [trafficHourly, selectedLink]);
 
   // P90 from forecastSeries DB (computed during training) — used as primary threshold for ARIMA/SARIMA
+  // ARIMA has no p90 column in its CSV — fall back to SARIMA p90 (same training data) before using historical p90
   const arimaP90Inbound = useMemo(() => {
     const row = forecastSeries.find((r) =>
       r.model_name === selectedModel &&
@@ -193,7 +345,17 @@ export default function PredictionSection() {
       (r.direction === "Inbound" || !r.direction) &&
       r.p90 != null
     );
-    return row?.p90 ?? p90Inbound;
+    if (row?.p90) return row.p90;
+    if (selectedModel === "ARIMA") {
+      const sarimaRow = forecastSeries.find((r) =>
+        r.model_name === "SARIMA" &&
+        sameLink(r.link, selectedLink) &&
+        (r.direction === "Inbound" || !r.direction) &&
+        r.p90 != null
+      );
+      if (sarimaRow?.p90) return sarimaRow.p90;
+    }
+    return p90Inbound;
   }, [forecastSeries, selectedModel, selectedLink, p90Inbound]);
 
   const arimaP90Outbound = useMemo(() => {
@@ -203,7 +365,17 @@ export default function PredictionSection() {
       r.direction === "Outbound" &&
       r.p90 != null
     );
-    return row?.p90 ?? p90Outbound;
+    if (row?.p90) return row.p90;
+    if (selectedModel === "ARIMA") {
+      const sarimaRow = forecastSeries.find((r) =>
+        r.model_name === "SARIMA" &&
+        sameLink(r.link, selectedLink) &&
+        r.direction === "Outbound" &&
+        r.p90 != null
+      );
+      if (sarimaRow?.p90) return sarimaRow.p90;
+    }
+    return p90Outbound;
   }, [forecastSeries, selectedModel, selectedLink, p90Outbound]);
 
   const arimaForecastP90Inbound = useMemo(() => {
@@ -318,7 +490,11 @@ export default function PredictionSection() {
           real_out:      real?.outbound_mbps ?? null,
           predicted_in:  fcIn  ? Number(fcIn.forecast_mbps)  : null,
           predicted_out: fcOut ? Number(fcOut.forecast_mbps) : null,
-          predicted:     fcIn  ? Number(fcIn.forecast_mbps)  : null,  // backward compat for BarChart
+          predicted:     fcIn  ? Number(fcIn.forecast_mbps)  : null,
+          ci_in_hi:      fcIn?.ci_upper  != null ? Number(fcIn.ci_upper)  : null,
+          ci_in_lo:      fcIn?.ci_lower  != null ? Number(fcIn.ci_lower)  : null,
+          ci_out_hi:     fcOut?.ci_upper != null ? Number(fcOut.ci_upper) : null,
+          ci_out_lo:     fcOut?.ci_lower != null ? Number(fcOut.ci_lower) : null,
         };
       });
     }
@@ -612,24 +788,24 @@ export default function PredictionSection() {
           Normal: "#6BCB77", Attention: "#FFD93D", Alerte: "#FF6B6B", Critique: "#FF0040",
         };
         type ProphetLvl = "Normal" | "Attention" | "Alerte" | "Critique";
-        
+
         const dirs = [
-          { dir: "Inbound" as const,  predKey: "predicted_in" },
+          { dir: "Inbound"  as const, predKey: "predicted_in"  },
           { dir: "Outbound" as const, predKey: "predicted_out" },
         ];
 
-        const fcRows = chartData.slice(-24);
+        const fcRows = chartData.filter((r: any) => r.predicted_in != null).slice(-24);
         if (!fcRows.length) return null;
 
         const fcDate = `${fcRows[0].label.slice(0, 5)} → ${fcRows[fcRows.length - 1].label.slice(0, 5)}`;
-        
+
         return (
           <div className="space-y-3">
             <div className="rounded-xl px-4 py-3" style={{ background: "#0d1117", border: "1px solid #30363d" }}>
               <p className="text-sm font-bold" style={{ color: "#f97316" }}>Timeline de Congestion Prédite — 24 prochaines heures · Prophet</p>
               <p className="text-xs mt-0.5" style={{ color: "#555" }}>📅 {fcDate} · {selectedLink}</p>
             </div>
-            
+
             <div className="flex flex-col gap-12 w-full">
               {dirs.map(({ dir, predKey }, stackIdx) => {
                 const rows = fcRows.filter((r: any) => r[predKey] != null);
@@ -638,10 +814,9 @@ export default function PredictionSection() {
 
                 const annotated = rows.map((r: any, i: number) => {
                   const val = r[predKey] as number;
-                  // For Prophet, we need to find the actual congestion level from predictions since it's pre-calculated
-                  const rawRow = predictions.find(p => 
-                    sameLink(p.link, selectedLink) && 
-                    p.direction === dir && 
+                  const rawRow = predictions.find((p) =>
+                    sameLink(p.link, selectedLink) &&
+                    p.direction === dir &&
                     shortLabel(p.date, p.hour) === r.label
                   );
                   const lvl = (rawRow?.congestion as ProphetLvl) || "Normal";
@@ -651,18 +826,12 @@ export default function PredictionSection() {
                 const counts: Record<ProphetLvl, number> = { Normal: 0, Attention: 0, Alerte: 0, Critique: 0 };
                 annotated.forEach((r) => counts[r.level as ProphetLvl]++);
                 const worst = (["Critique", "Alerte", "Attention", "Normal"] as ProphetLvl[]).find((l) => counts[l] > 0) ?? "Normal";
-                
-                const topMult = 1.30;
-                const maxY = annotated.length ? Math.max(...annotated.map((r) => r.value), p90Bar > 0 ? p90Bar * topMult : 0.001) : 0.001;
+                const maxY = annotated.length ? Math.max(...annotated.map((r) => r.value), p90Bar > 0 ? p90Bar * 1.30 : 0.001) : 0.001;
                 const summary = (["Normal", "Attention", "Alerte", "Critique"] as ProphetLvl[]).filter((l) => counts[l] > 0).map((l) => `${l}: ${counts[l]}h`).join("  |  ");
                 const fcDay = rows.length ? rows[0].label.slice(0, 5) : "";
 
                 return (
-                  <div
-                    key={dir}
-                    className="rounded-2xl p-5 w-full"
-                    style={{ background: "#161B22", border: `1px solid ${LC[worst]}44` }}
-                  >
+                  <div key={dir} className="rounded-2xl p-5 w-full" style={{ background: "#161B22", border: `1px solid ${LC[worst]}44` }}>
                     <p className="text-[11px] font-bold uppercase tracking-wide mb-2" style={{ color: dir === "Inbound" ? "#00D4FF" : "#FF6B35" }}>
                       {stackIdx === 0 ? "① Inbound" : "② Outbound"} — {dir}
                     </p>
@@ -670,16 +839,16 @@ export default function PredictionSection() {
                       {selectedLink} &nbsp;›&nbsp; {dir} &nbsp;›&nbsp; 📅 {fcDay}
                       <span className="font-normal ml-2" style={{ color: "#888" }}>| {summary}</span>
                     </p>
-                    <p className="text-xs mb-3" style={{ color: "#444" }}>{p90Bar > 0 && `P90 = ${p90Bar.toFixed(2)} Mbps`}</p>
+                    <p className="text-xs mb-3" style={{ color: "#444" }}>{p90Bar > 0 && `P90 = ${fmtMbps(p90Bar)} Mbps`}</p>
                     <ResponsiveContainer width="100%" height={260}>
                       <BarChart data={annotated} margin={{ top: 22, right: 72, left: 0, bottom: 0 }} barCategoryGap="8%">
                         <CartesianGrid strokeDasharray="3 3" stroke="#21262D" vertical={false} />
                         <XAxis dataKey="label" hide />
-                        <YAxis domain={[0, Math.ceil(maxY * 1.05 * 100) / 100]} tick={{ fill: "#5a7a92", fontSize: 8 }} axisLine={false} tickLine={false} width={64} tickFormatter={(v: number) => v.toFixed(2)} />
+                        <YAxis domain={[0, Math.ceil(maxY * 1.05 * 10000) / 10000]} tick={{ fill: "#5a7a92", fontSize: 8 }} axisLine={false} tickLine={false} width={80} tickFormatter={fmtMbps} />
                         <Tooltip content={<ChartTooltip />} cursor={{ fill: "#ffffff08" }} />
-                        {p90Bar > 0 && <ReferenceLine y={p90Bar * 1.00} stroke={LC.Attention} strokeDasharray="4 3" strokeWidth={1}   label={{ value: `100% P90`, fill: LC.Attention, fontSize: 7, position: "insideTopRight" }} />}
-                        {p90Bar > 0 && <ReferenceLine y={p90Bar * 1.10} stroke={LC.Alerte}    strokeDasharray="4 3" strokeWidth={1}   label={{ value: `110% P90`, fill: LC.Alerte,    fontSize: 7, position: "insideTopRight" }} />}
-                        {p90Bar > 0 && <ReferenceLine y={p90Bar * 1.25} stroke={LC.Critique}  strokeDasharray="5 3" strokeWidth={1.5} label={{ value: `125% P90`, fill: LC.Critique,  fontSize: 7, position: "insideTopRight" }} />}
+                        {p90Bar > 0 && <ReferenceLine y={p90Bar}        stroke={LC.Attention} strokeDasharray="4 3" strokeWidth={1}   label={{ value: "100% P90", fill: LC.Attention, fontSize: 7, position: "insideTopRight" }} />}
+                        {p90Bar > 0 && <ReferenceLine y={p90Bar * 1.10} stroke={LC.Alerte}    strokeDasharray="4 3" strokeWidth={1}   label={{ value: "110% P90", fill: LC.Alerte,    fontSize: 7, position: "insideTopRight" }} />}
+                        {p90Bar > 0 && <ReferenceLine y={p90Bar * 1.25} stroke={LC.Critique}  strokeDasharray="5 3" strokeWidth={1.5} label={{ value: "125% P90", fill: LC.Critique,  fontSize: 7, position: "insideTopRight" }} />}
                         <Bar dataKey="value" name={`${dir} (Mbps)`} radius={[2, 2, 0, 0]}>
                           {annotated.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.barColor} fillOpacity={0.85} />)}
                           <LabelList dataKey="hourLabel" position="top" style={{ fill: "#ffffff", fontSize: 7, fontWeight: 600, opacity: 0.75 }} />
@@ -711,11 +880,13 @@ export default function PredictionSection() {
         const classifyVal = (v: number, thr: number): ArimaLvl =>
           (selectedModel === "SARIMA" ? classifySarima(v, thr) : classifyArima(v, thr)) as ArimaLvl;
         const dirs: { dir: string; predKey: "predicted_in" | "predicted_out"; p90Thr: number }[] = [
-          { dir: "Inbound",  predKey: "predicted_in",  p90Thr: arimaThresholdIn },
+          { dir: "Inbound",  predKey: "predicted_in",  p90Thr: arimaThresholdIn  },
           { dir: "Outbound", predKey: "predicted_out", p90Thr: arimaThresholdOut },
         ];
         const fcRows24 = chartData.filter((r: any) => r.predicted_in != null).slice(-24);
-        const fcDate = fcRows24.length ? fcRows24[0].label.slice(0, 5) + " → " + fcRows24[fcRows24.length - 1].label.slice(0, 5) : "";
+        const fcDate = fcRows24.length
+          ? `${fcRows24[0].label.slice(0, 5)} → ${fcRows24[fcRows24.length - 1].label.slice(0, 5)}`
+          : "";
         return (
           <div className="space-y-3">
             <div className="rounded-xl px-4 py-3" style={{ background: "#0d1117", border: "1px solid #30363d" }}>
@@ -724,6 +895,12 @@ export default function PredictionSection() {
             </div>
             {dirs.map(({ dir, predKey, p90Thr }) => {
               const rows = chartData.filter((r: any) => r[predKey] != null).slice(-24);
+              if (!rows.length) return (
+                <div key={dir} className="rounded-2xl p-6 flex items-center justify-center"
+                  style={{ background: "#161B22", border: "1px solid #2a2a2a", minHeight: 100 }}>
+                  <p className="text-sm" style={{ color: "#555" }}>Aucune prédiction {selectedModel} — {dir}</p>
+                </div>
+              );
               const annotated = rows.map((r: any, i: number) => {
                 const val = r[predKey] as number;
                 const lvl = classifyVal(val, p90Thr);
@@ -732,29 +909,26 @@ export default function PredictionSection() {
               const counts: Record<ArimaLvl, number> = { Normal: 0, Attention: 0, Alerte: 0, Critique: 0 };
               annotated.forEach((r) => counts[r.level as ArimaLvl]++);
               const worst = (["Critique", "Alerte", "Attention", "Normal"] as ArimaLvl[]).find((l) => counts[l] > 0) ?? "Normal";
-              const topMult = 1.30;
-              const maxY = annotated.length ? Math.max(...annotated.map((r) => r.value), p90Thr > 0 ? p90Thr * topMult : 0.001) : 0.001;
+              const maxY = annotated.length ? Math.max(...annotated.map((r) => r.value), p90Thr > 0 ? p90Thr * 1.30 : 0.001) : 0.001;
               const summary = (["Normal", "Attention", "Alerte", "Critique"] as ArimaLvl[]).filter((l) => counts[l] > 0).map((l) => `${l}: ${counts[l]}h`).join("  |  ");
               const fcDay = rows.length ? rows[0].label.slice(0, 5) : "";
+              const accent = dir === "Inbound" ? "#00D4FF" : "#FF6B35";
               return (
                 <div key={dir} className="rounded-2xl p-4" style={{ background: "#161B22", border: `1px solid ${LC[worst]}44` }}>
-                  <p className="text-xs font-bold mb-1" style={{ color: dir === "Inbound" ? "#00D4FF" : "#FF6B35" }}>
+                  <p className="text-xs font-bold mb-1" style={{ color: accent }}>
                     {selectedLink} &nbsp;›&nbsp; {dir} &nbsp;›&nbsp; 📅 {fcDay}
                     <span className="font-normal ml-2" style={{ color: "#888" }}>| {summary}</span>
                   </p>
-                  <p className="text-xs mb-3" style={{ color: "#444" }}>{p90Thr > 0 && `P90 = ${p90Thr.toFixed(4)} Mbps`}</p>
+                  <p className="text-xs mb-3" style={{ color: "#444" }}>{p90Thr > 0 && `P90 = ${fmtMbps(p90Thr)} Mbps`}</p>
                   <ResponsiveContainer width="100%" height={220}>
                     <BarChart data={annotated} margin={{ top: 22, right: 72, left: 0, bottom: 0 }} barCategoryGap="8%">
                       <CartesianGrid strokeDasharray="3 3" stroke="#21262D" vertical={false} />
                       <XAxis dataKey="label" hide />
-                      <YAxis domain={[0, Math.ceil(maxY * 1.05 * 10000) / 10000]} tick={{ fill: "#5a7a92", fontSize: 8 }} axisLine={false} tickLine={false} width={64} tickFormatter={(v: number) => v.toFixed(4)} />
+                      <YAxis domain={[0, Math.ceil(maxY * 1.05 * 10000) / 10000]} tick={{ fill: "#5a7a92", fontSize: 8 }} axisLine={false} tickLine={false} width={80} tickFormatter={fmtMbps} />
                       <Tooltip content={<ChartTooltip />} cursor={{ fill: "#ffffff08" }} />
-                      {selectedModel === "ARIMA" && p90Thr > 0 && <ReferenceLine y={p90Thr * 1.00} stroke={LC.Attention} strokeDasharray="4 3" strokeWidth={1}   label={{ value: `100% P90`, fill: LC.Attention, fontSize: 7, position: "insideTopRight" }} />}
-                      {selectedModel === "ARIMA" && p90Thr > 0 && <ReferenceLine y={p90Thr * 1.10} stroke={LC.Alerte}    strokeDasharray="4 3" strokeWidth={1}   label={{ value: `110% P90`, fill: LC.Alerte,    fontSize: 7, position: "insideTopRight" }} />}
-                      {selectedModel === "ARIMA" && p90Thr > 0 && <ReferenceLine y={p90Thr * 1.25} stroke={LC.Critique}  strokeDasharray="5 3" strokeWidth={1.5} label={{ value: `125% P90`, fill: LC.Critique,  fontSize: 7, position: "insideTopRight" }} />}
-                      {selectedModel === "SARIMA" && p90Thr > 0 && <ReferenceLine y={p90Thr * 1.00} stroke={LC.Attention} strokeDasharray="4 3" strokeWidth={1}   label={{ value: `100% P90`, fill: LC.Attention, fontSize: 7, position: "insideTopRight" }} />}
-                      {selectedModel === "SARIMA" && p90Thr > 0 && <ReferenceLine y={p90Thr * 1.10} stroke={LC.Alerte}    strokeDasharray="4 3" strokeWidth={1}   label={{ value: `110% P90`, fill: LC.Alerte,    fontSize: 7, position: "insideTopRight" }} />}
-                      {selectedModel === "SARIMA" && p90Thr > 0 && <ReferenceLine y={p90Thr * 1.25} stroke={LC.Critique}  strokeDasharray="5 3" strokeWidth={1.5} label={{ value: `125% P90`, fill: LC.Critique,  fontSize: 7, position: "insideTopRight" }} />}
+                      {p90Thr > 0 && <ReferenceLine y={p90Thr}        stroke={LC.Attention} strokeDasharray="4 3" strokeWidth={1}   label={{ value: "100% P90", fill: LC.Attention, fontSize: 7, position: "insideTopRight" }} />}
+                      {p90Thr > 0 && <ReferenceLine y={p90Thr * 1.10} stroke={LC.Alerte}    strokeDasharray="4 3" strokeWidth={1}   label={{ value: "110% P90", fill: LC.Alerte,    fontSize: 7, position: "insideTopRight" }} />}
+                      {p90Thr > 0 && <ReferenceLine y={p90Thr * 1.25} stroke={LC.Critique}  strokeDasharray="5 3" strokeWidth={1.5} label={{ value: "125% P90", fill: LC.Critique,  fontSize: 7, position: "insideTopRight" }} />}
                       <Bar dataKey="value" name={`${dir} (Mbps)`} radius={[2, 2, 0, 0]}>
                         {annotated.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.barColor} fillOpacity={0.85} />)}
                         <LabelList dataKey="hourLabel" position="top" style={{ fill: "#ffffff", fontSize: 7, fontWeight: 600, opacity: 0.75 }} />
@@ -777,6 +951,7 @@ export default function PredictionSection() {
       })()}
 
 
+      {/* ── 3d. LSTM Forecasting — Timeline Congestion bar chart ────────────── */}
       {selectedModel === "LSTM Forecasting" && (() => {
         const LC: Record<string, string> = {
           Normal: "#00cc44", Attention: "#ffcc00", Alerte: "#ff4444", Critique: "#cc0000",
@@ -787,9 +962,9 @@ export default function PredictionSection() {
           { dir: "Outbound" as const, p90Thr: lstmThrOut ?? p90Outbound },
         ];
         const fcRows = (lstmForecastPredictions as LSTMForecastPredictionRow[])
-          .filter(r => sameLink(r.link, selectedLink))
+          .filter((r) => sameLink(r.link, selectedLink))
           .sort((a, b) => a.date.localeCompare(b.date) || a.hour.localeCompare(b.hour));
-        const fc24 = fcRows.filter(r => r.direction === "Inbound").slice(-24);
+        const fc24 = fcRows.filter((r) => r.direction === "Inbound").slice(-24);
         const fcDate = fc24.length
           ? `${fc24[0].date.slice(5).replace("-", "/")} → ${fc24[fc24.length - 1].date.slice(5).replace("-", "/")}`
           : "";
@@ -800,7 +975,7 @@ export default function PredictionSection() {
               <p className="text-xs mt-0.5" style={{ color: "#5a7a92" }}>📅 {fcDate} &nbsp;·&nbsp; {selectedLink}</p>
             </div>
             {dirs.map(({ dir, p90Thr }) => {
-              const rows = fcRows.filter(r => r.direction === dir).slice(-24);
+              const rows = fcRows.filter((r) => r.direction === dir).slice(-24);
               if (!rows.length) return (
                 <div key={dir} className="rounded-2xl p-6 flex items-center justify-center"
                   style={{ background: "#161B22", border: "1px solid #2a2a2a", minHeight: 100 }}>
@@ -813,10 +988,10 @@ export default function PredictionSection() {
                 return { label: shortLabel(r.date, r.hour), value: val, level: lvl, barColor: LC[lvl], hourLabel: i % 2 === 0 ? r.hour.slice(0, 2) + "h" : "" };
               });
               const counts: Record<Lvl, number> = { Normal: 0, Attention: 0, Alerte: 0, Critique: 0 };
-              annotated.forEach(r => counts[r.level as Lvl]++);
-              const worst = (["Critique", "Alerte", "Attention", "Normal"] as Lvl[]).find(l => counts[l] > 0) ?? "Normal";
-              const maxY = Math.max(...annotated.map(r => r.value), p90Thr > 0 ? p90Thr * 1.25 : 0.001);
-              const summary = (["Normal", "Attention", "Alerte", "Critique"] as Lvl[]).filter(l => counts[l] > 0).map(l => `${l}: ${counts[l]}h`).join("  |  ");
+              annotated.forEach((r) => counts[r.level as Lvl]++);
+              const worst = (["Critique", "Alerte", "Attention", "Normal"] as Lvl[]).find((l) => counts[l] > 0) ?? "Normal";
+              const maxY = Math.max(...annotated.map((r) => r.value), p90Thr > 0 ? p90Thr * 1.30 : 0.001);
+              const summary = (["Normal", "Attention", "Alerte", "Critique"] as Lvl[]).filter((l) => counts[l] > 0).map((l) => `${l}: ${counts[l]}h`).join("  |  ");
               const fcDay = rows.length ? rows[0].date.slice(5) : "";
               const lineColor = dir === "Inbound" ? "#00D4FF" : "#FF6B35";
               return (
@@ -826,18 +1001,18 @@ export default function PredictionSection() {
                     <span className="font-normal ml-2" style={{ color: "#888" }}>[ {summary} ]</span>
                   </p>
                   <p className="text-xs mb-3" style={{ color: "#444" }}>
-                    {p90Thr > 0 && `P90 = ${p90Thr.toFixed(4)} Mbps · ×1.00 = ${p90Thr.toFixed(4)} · ×1.10 = ${(p90Thr*1.10).toFixed(4)} · ×1.25 = ${(p90Thr*1.25).toFixed(4)}`}
+                    {p90Thr > 0 && `P90 = ${fmtMbps(p90Thr)} Mbps · ×1.10 = ${fmtMbps(p90Thr * 1.10)} · ×1.25 = ${fmtMbps(p90Thr * 1.25)}`}
                   </p>
                   <ResponsiveContainer width="100%" height={220}>
                     <BarChart data={annotated} margin={{ top: 22, right: 90, left: 0, bottom: 0 }} barCategoryGap="8%">
                       <CartesianGrid strokeDasharray="3 3" stroke="#21262D" vertical={false} />
                       <XAxis dataKey="label" hide />
                       <YAxis domain={[0, Math.ceil(maxY * 1.05 * 10000) / 10000]} tick={{ fill: "#5a7a92", fontSize: 8 }}
-                        axisLine={false} tickLine={false} width={68} tickFormatter={(v: number) => v.toFixed(4)} />
+                        axisLine={false} tickLine={false} width={80} tickFormatter={fmtMbps} />
                       <Tooltip content={<ChartTooltip />} cursor={{ fill: "#ffffff08" }} />
-                      {p90Thr > 0 && <ReferenceLine y={p90Thr * 1.00} stroke={LC.Attention} strokeDasharray="4 3" strokeWidth={1}   label={{ value: `100% P90`, fill: LC.Attention, fontSize: 7, position: "insideTopRight" }} />}
-                      {p90Thr > 0 && <ReferenceLine y={p90Thr * 1.10} stroke={LC.Alerte}    strokeDasharray="4 3" strokeWidth={1}   label={{ value: `110% P90`, fill: LC.Alerte,    fontSize: 7, position: "insideTopRight" }} />}
-                      {p90Thr > 0 && <ReferenceLine y={p90Thr * 1.25} stroke={LC.Critique}  strokeDasharray="5 3" strokeWidth={1.5} label={{ value: `125% P90`, fill: LC.Critique,  fontSize: 7, position: "insideTopRight" }} />}
+                      {p90Thr > 0 && <ReferenceLine y={p90Thr}        stroke={LC.Attention} strokeDasharray="4 3" strokeWidth={1}   label={{ value: "100% P90", fill: LC.Attention, fontSize: 7, position: "insideTopRight" }} />}
+                      {p90Thr > 0 && <ReferenceLine y={p90Thr * 1.10} stroke={LC.Alerte}    strokeDasharray="4 3" strokeWidth={1}   label={{ value: "110% P90", fill: LC.Alerte,    fontSize: 7, position: "insideTopRight" }} />}
+                      {p90Thr > 0 && <ReferenceLine y={p90Thr * 1.25} stroke={LC.Critique}  strokeDasharray="5 3" strokeWidth={1.5} label={{ value: "125% P90", fill: LC.Critique,  fontSize: 7, position: "insideTopRight" }} />}
                       <Bar dataKey="value" name={`${dir} (Mbps)`} radius={[2, 2, 0, 0]}>
                         {annotated.map((e, idx) => <Cell key={`lc-${idx}`} fill={e.barColor} fillOpacity={0.9} />)}
                         <LabelList dataKey="hourLabel" position="top" style={{ fill: "#ffffff", fontSize: 7, fontWeight: 600, opacity: 0.75 }} />
@@ -845,7 +1020,7 @@ export default function PredictionSection() {
                     </BarChart>
                   </ResponsiveContainer>
                   <div className="flex items-center gap-4 mt-2 justify-end">
-                    {(["Normal", "Attention", "Alerte", "Critique"] as Lvl[]).map(lvl => (
+                    {(["Normal", "Attention", "Alerte", "Critique"] as Lvl[]).map((lvl) => (
                       <div key={lvl} className="flex items-center gap-1.5">
                         <span style={{ width: 10, height: 10, borderRadius: 2, background: LC[lvl], display: "inline-block" }} />
                         <span style={{ fontSize: 9, color: counts[lvl] > 0 ? LC[lvl] : "#444", fontWeight: counts[lvl] > 0 ? 700 : 400 }}>

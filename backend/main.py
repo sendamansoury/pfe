@@ -176,6 +176,14 @@ def get_me(
     return user
 
 
+@app.get("/api/auth/users", response_model=List[schemas.UserOut])
+def list_users(
+    _admin: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return db.query(models.User).all()
+
+
 @app.post("/api/auth/users", response_model=schemas.UserOut)
 def create_user(
     body: schemas.UserCreate,
@@ -374,11 +382,11 @@ def get_lstm_forecast_alerts(
 def get_lstm_forecast_predictions(
     link: Optional[str] = Query(None),
     direction: Optional[str] = Query(None),
-    limit: Optional[int] = Query(1000),
+    limit: Optional[int] = Query(2000),
     _user: dict = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    q = db.query(models.LSTMForecastPrediction)
+    q = db.query(models.LSTMForecastPrediction).order_by(models.LSTMForecastPrediction.id.desc())
     if link:
         q = q.filter(models.LSTMForecastPrediction.link == link)
     if direction:
