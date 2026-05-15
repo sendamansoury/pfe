@@ -84,18 +84,12 @@ export default function Sidebar({ activeSection, onSectionChange, allowedSection
       {/* Logo */}
       <div className="px-4 py-4 flex flex-col items-center" style={{ borderBottom: "1px solid #1f1f1f" }}>
         <div className="flex items-center gap-3 w-full">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-            style={{ background: "linear-gradient(135deg, #FF6600, #FF8C00)", boxShadow: "0 4px 15px rgba(255,102,0,0.4)" }}>
-            <svg width="22" height="22" viewBox="0 0 22 22" fill="none">
-              <rect x="1" y="1" width="8" height="8" rx="1.5" fill="white" />
-              <rect x="13" y="1" width="8" height="8" rx="1.5" fill="white" opacity="0.7" />
-              <rect x="1" y="13" width="8" height="8" rx="1.5" fill="white" opacity="0.7" />
-              <rect x="13" y="13" width="8" height="8" rx="1.5" fill="white" opacity="0.4" />
-            </svg>
-          </div>
-          <div>
-            <p className="font-extrabold text-sm leading-none" style={{ color: "#FF6600" }}>Orange Tunisie</p>
-            <p className="text-xs mt-0.5" style={{ color: "#555" }}>Network Operations</p>
+          {/* Orange brand logo */}
+          <div className="flex-shrink-0 rounded-xl flex items-center justify-center"
+            style={{ background: "#FF6600", boxShadow: "0 4px 15px rgba(255,102,0,0.4)", width: 92, height: 92 }}>
+            <span style={{ color: "white", fontWeight: 800, fontSize: 22, letterSpacing: "-0.5px", fontFamily: "Arial, sans-serif", lineHeight: 1 }}>
+              orange<sup style={{ fontSize: 11, fontWeight: 700, verticalAlign: "super" }}>™</sup>
+            </span>
           </div>
         </div>
         <div className="mt-3 w-full rounded-lg px-3 py-2"

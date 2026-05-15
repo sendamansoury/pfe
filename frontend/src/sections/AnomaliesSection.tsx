@@ -253,16 +253,20 @@ export default function AnomaliesSection() {
       });
     });
 
-    // Prophet
-    predictions
-      .filter(p => p.congestion === "Alerte" || p.congestion === "Critique")
-      .forEach(p => {
-        const lk = ALL_LINKS.find(l => sameLink(p.link ?? "", l));
-        if (!lk) return;
-        const cell = result["Prophet"][lk];
-        if (p.congestion === "Critique") cell.critique++; else cell.alerte++;
-        cell.rows.push({ ...p, predModel: "Prophet" });
+    // Prophet — last 24 per link/direction (same slice as prediction page)
+    ALL_LINKS.forEach(lk => {
+      (["Inbound", "Outbound"] as const).forEach(dir => {
+        const rows = predictions
+          .filter(p => sameLink(p.link ?? "", lk) && (p.direction === dir || (!p.direction && dir === "Inbound")))
+          .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || (a.hour ?? "").localeCompare(b.hour ?? ""));
+        rows.slice(-24).forEach(p => {
+          if (p.congestion !== "Alerte" && p.congestion !== "Critique") return;
+          const cell = result["Prophet"][lk];
+          if (p.congestion === "Critique") cell.critique++; else cell.alerte++;
+          cell.rows.push({ ...p, predModel: "Prophet", direction: dir });
+        });
       });
+    });
 
     // ARIMA + SARIMA — last 24 unique forecast timestamps only
     (["ARIMA", "SARIMA"] as const).forEach(modelName => {

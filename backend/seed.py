@@ -138,6 +138,7 @@ def severity_from_type(atype: str, in_pct: float = 0, out_pct: float = 0) -> str
 
 def parse_statut(s: str) -> str:
     s = s.upper()
+    if "URGENCE" in s or "CRITIQUE" in s: return "URGENCE"
     if "ALERTE" in s:    return "ALERTE"
     if "ATTENTION" in s: return "ATTENTION"
     return "NORMAL"
@@ -333,21 +334,58 @@ def seed_traffic_hourly(db, hourly: dict):
 
 def seed_predictions(db):
     """
-    Predictions from prophet_predictions_24h.csv — stores only the actual
-    future 24-hour forecast rows with their real dates from the CSV.
-    Same pattern as seed_forecast_series() for ARIMA/SARIMA.
+    Predictions from prophet_predictions_24h.csv (future 24h) and optionally
+    prophet_history_predictions.csv (historical fitted values).
     """
-    path = BASE / "notebooks" / "outputs" / "prophet" / "prophet_predictions_24h.csv"
-    if not path.exists():
-        print(f"[SKIP] {path.name} not found")
+    future_path = BASE / "notebooks" / "outputs" / "prophet" / "prophet_predictions_24h.csv"
+    hist_path   = BASE / "notebooks" / "outputs" / "prophet" / "prophet_history_predictions.csv"
+
+    if not future_path.exists():
+        print(f"[SKIP] {future_path.name} not found")
         return
 
+    count = 0
+
+    # ── Historical fitted values (all rows, no 24-row limit) ─────────────────
+    if hist_path.exists():
+        with open_csv(hist_path) as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                try:
+                    ts         = datetime.strptime(row["ds"].strip(), "%Y-%m-%d %H:%M:%S")
+                    yhat       = float(row["yhat_mbps"])
+                    yhat_lower = float(row["yhat_lower"])
+                    yhat_upper = float(row["yhat_upper"])
+                    p90        = float(row["p90_mbps"])
+                    pct_p90    = float(row["pct_p90"])
+                except (ValueError, KeyError):
+                    continue
+                link       = normalize_link(row["link"].strip())
+                direction  = row.get("direction", "Inbound").strip() or "Inbound"
+                congestion = row.get("congestion", "Normal").strip()
+                db.add(models.Prediction(
+                    date=ts.strftime("%Y-%m-%d"),
+                    hour=f"{ts.hour:02d}:00",
+                    link=link,
+                    direction=direction,
+                    yhat=round(yhat, 6),
+                    yhat_lower=round(yhat_lower, 6),
+                    yhat_upper=round(yhat_upper, 6),
+                    p90=round(p90, 6),
+                    pct_p90=round(pct_p90, 1),
+                    congestion=congestion,
+                    real=round(yhat, 6),
+                ))
+                count += 1
+        print(f"[OK] prophet_history_predictions → {count} historical rows")
+
+    # ── Future 24h forecast (last 24 per link/direction) ─────────────────────
     buckets: dict = defaultdict(list)
-    with open_csv(path) as f:
+    with open_csv(future_path) as f:
         reader = csv.DictReader(f)
         for row in reader:
             try:
-                ts = datetime.strptime(row["ds"].strip(), "%Y-%m-%d %H:%M:%S")
+                ts         = datetime.strptime(row["ds"].strip(), "%Y-%m-%d %H:%M:%S")
                 yhat       = float(row["yhat_mbps"])
                 yhat_lower = float(row["yhat_lower"])
                 yhat_upper = float(row["yhat_upper"])
@@ -355,14 +393,14 @@ def seed_predictions(db):
                 pct_p90    = float(row["pct_p90"])
             except (ValueError, KeyError):
                 continue
-            link      = normalize_link(row["link"].strip())
-            direction = row.get("direction", "Inbound").strip() or "Inbound"
+            link       = normalize_link(row["link"].strip())
+            direction  = row.get("direction", "Inbound").strip() or "Inbound"
             congestion = row.get("congestion", "Normal").strip()
             buckets[(link, direction)].append(
                 (ts, yhat, yhat_lower, yhat_upper, p90, pct_p90, congestion)
             )
 
-    count = 0
+    future_count = 0
     for (link, direction), entries in buckets.items():
         entries.sort(key=lambda x: x[0])
         for dt, yhat, yhat_lower, yhat_upper, p90, pct_p90, congestion in entries[-24:]:
@@ -379,8 +417,9 @@ def seed_predictions(db):
                 congestion=congestion,
                 real=round(yhat, 6),
             ))
-            count += 1
-    print(f"[OK] predictions ({count} rows, future 24h only)")
+            future_count += 1
+    count += future_count
+    print(f"[OK] predictions ({count} rows total: {count - future_count} historical + {future_count} future)")
 
 
 # ── 5. Autoencoder results from outputs/autoencoder/ ─────────────────────────

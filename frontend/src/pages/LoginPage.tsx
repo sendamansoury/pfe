@@ -67,14 +67,11 @@ export default function LoginPage() {
 
           {/* Header */}
           <div className="px-8 pt-8 pb-6 text-center" style={{ borderBottom: "1px solid #1f1f1f" }}>
-            <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4"
-              style={{ background: "linear-gradient(135deg, #FF6600, #FF8C00)", boxShadow: "0 8px 25px rgba(255,102,0,0.4)" }}>
-              <svg width="32" height="32" viewBox="0 0 22 22" fill="none">
-                <rect x="1" y="1" width="8" height="8" rx="1.5" fill="white" />
-                <rect x="13" y="1" width="8" height="8" rx="1.5" fill="white" opacity="0.7" />
-                <rect x="1" y="13" width="8" height="8" rx="1.5" fill="white" opacity="0.7" />
-                <rect x="13" y="13" width="8" height="8" rx="1.5" fill="white" opacity="0.4" />
-              </svg>
+            <div className="flex items-center justify-center rounded-2xl mx-auto mb-4"
+              style={{ background: "#FF6600", boxShadow: "0 8px 25px rgba(255,102,0,0.4)", width: 112, height: 112 }}>
+              <span style={{ color: "white", fontWeight: 800, fontSize: 26, letterSpacing: "-0.5px", fontFamily: "Arial, sans-serif", lineHeight: 1 }}>
+                orange<sup style={{ fontSize: 12, fontWeight: 700, verticalAlign: "super" }}>™</sup>
+              </span>
             </div>
             <p className="text-lg font-extrabold" style={{ color: "#FF6600" }}>Orange Tunisie NOC</p>
             <p className="text-xs mt-1" style={{ color: "#555" }}>Network Operations Center — Accès sécurisé</p>

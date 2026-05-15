@@ -550,7 +550,10 @@ export default function PredictionSection() {
   }, [predictions, selectedLink, prophetP90In]);
 
   const p90Val = prophetP90In;
-  const prophetAlert = prophetAlerts.find((r) => r.liaison === selectedLink);
+  const _SRANK: Record<string, number> = { NORMAL: 0, ATTENTION: 1, ALERTE: 2, URGENCE: 3 };
+  const prophetAlert = [...prophetAlerts]
+    .filter((r) => r.liaison === selectedLink)
+    .sort((a, b) => (_SRANK[b.statut] ?? 0) - (_SRANK[a.statut] ?? 0))[0] ?? null;
 
   // ── Congestion distribution for forecast day ───────────────────────────────
 
@@ -635,8 +638,8 @@ export default function PredictionSection() {
       let val = 0;
       let label = "";
       if (selectedModel === "Prophet") {
-        const alert = prophetAlerts.find((r) => r.liaison === link);
-        val = alert ? alert.h_alerte + alert.h_critique : 0;
+        const alerts = prophetAlerts.filter((r) => r.liaison === link);
+        val = alerts.reduce((s, a) => s + (a.h_alerte || 0) + (a.h_critique || 0), 0);
         label = `${val}h alerte`;
       } else if (selectedModel === "ARIMA" || selectedModel === "SARIMA") {
         const fRows = forecastSeries.filter(
@@ -666,7 +669,9 @@ export default function PredictionSection() {
     const isIn = dir === "Inbound";
     let threshold = 0.001;
     if (selectedModel === "Prophet") {
-      threshold = isIn ? prophetP90In : prophetP90Out;
+      threshold = isIn
+        ? (prophetP90In  || p90Inbound  || 0.001)
+        : (prophetP90Out || p90Outbound || 0.001);
     } else if (selectedModel === "ARIMA" || selectedModel === "SARIMA") {
       threshold = isIn ? arimaThresholdIn : arimaThresholdOut;
     } else {
@@ -682,14 +687,22 @@ export default function PredictionSection() {
     let lvl: CongLevel = "Normal";
 
     if (selectedModel === "Prophet") {
+      if (pred != null && threshold > 0) {
+        pct = (pred / threshold) * 100;
+      } else if (isIn) {
+        pct = row.pct || 0;
+      } else {
+        const raw = predictions.find(
+          (p) => sameLink(p.link, selectedLink) && p.direction === "Outbound" && shortLabel(p.date, p.hour) === row.label
+        );
+        pct = raw != null ? Number(raw.pct_p90) : 0;
+      }
       if (isIn) {
-        pct = row.pct;
         lvl = (row.congestion as CongLevel) || classifyPct(pct);
       } else {
         const raw = predictions.find(
           (p) => sameLink(p.link, selectedLink) && p.direction === "Outbound" && shortLabel(p.date, p.hour) === row.label
         );
-        pct = raw != null ? Number(raw.pct_p90) : prophetP90Out > 0 && pred != null ? (pred / prophetP90Out) * 100 : 0;
         lvl = (raw?.congestion as CongLevel) || classifyPct(pct);
       }
     } else if (selectedModel === "ARIMA" || selectedModel === "SARIMA") {
@@ -1232,29 +1245,39 @@ export default function PredictionSection() {
                       </thead>
                       <tbody>
                         {predTableRows.map((row: any, i: number) => {
-                          const { real, pred, pct, lvl } = predMetricsForRow(row, dir);
-                          const delta = real != null && pred != null ? pred - real : null;
+                          const { real, pred, pct, lvl, threshold } = predMetricsForRow(row, dir);
+                          const isForecast = real == null && pred != null;
+                          const delta = pred != null
+                            ? (real != null ? pred - real : pred - threshold)
+                            : null;
                           const cc = CONG_COLORS[lvl] || CONG_COLORS["Normal"];
                           return (
-                            <tr key={`${dir}-${i}`} style={{ borderBottom: "1px solid #111" }}>
-                              <td className="px-3 py-2 text-xs font-mono font-bold" style={{ color: "#aaa" }}>{row.label}</td>
+                            <tr key={`${dir}-${i}`}
+                              style={{ borderBottom: "1px solid #111", background: isForecast ? "#0d1a1a" : "transparent" }}>
+                              <td className="px-3 py-2 text-xs font-mono font-bold" style={{ color: isForecast ? "#00D4FF" : "#aaa" }}>
+                                {row.label}{isForecast && <span className="ml-1 text-xs" style={{ color: "#1d6060" }}>▶</span>}
+                              </td>
                               <td className="py-2 pr-3">
                                 <span className="text-xs font-mono" style={{ color: accent }}>
                                   {real != null ? real.toFixed(dec) : "—"}
                                 </span>
                               </td>
                               <td className="py-2 pr-3">
-                                <span className="text-xs font-mono font-bold" style={{ color: ACCENT }}>
+                                <span className="text-xs font-mono font-bold" style={{ color: pred != null ? ACCENT : "#333" }}>
                                   {pred != null ? pred.toFixed(dec) : "—"}
                                 </span>
                               </td>
                               <td className="py-2 pr-3">
-                                <span className="text-xs font-mono" style={{ color: delta == null ? "#444" : delta > 0 ? "#f97316" : "#6366f1" }}>
-                                  {delta != null ? (delta >= 0 ? "+" : "") + delta.toFixed(dec) : "—"}
+                                <span className="text-xs font-mono" style={{ color: delta == null ? "#333" : delta > 0 ? "#f97316" : "#6366f1" }}>
+                                  {delta != null
+                                    ? (delta >= 0 ? "+" : "") + delta.toFixed(dec) + (isForecast ? " *" : "")
+                                    : "—"}
                                 </span>
                               </td>
                               <td className="py-2 pr-3">
-                                <span className="text-xs font-mono" style={{ color: cc }}>{pct.toFixed(1)}%</span>
+                                <span className="text-xs font-mono" style={{ color: pred != null ? cc : "#333" }}>
+                                  {pred != null ? pct.toFixed(1) + "%" : "—"}
+                                </span>
                               </td>
                               <td className="py-2 pr-3">
                                 <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full font-semibold"
@@ -1273,11 +1296,12 @@ export default function PredictionSection() {
               );
             })}
           </div>
-          {chartData.length > 72 && (
-            <div className="px-5 py-2.5 text-xs" style={{ color: "#444", borderTop: "1px solid #161616" }}>
-              Affichage de 72 / {chartData.length} lignes (identiques dans chaque tableau)
-            </div>
-          )}
+          <div className="px-5 py-2 text-xs flex items-center gap-4 flex-wrap" style={{ color: "#444", borderTop: "1px solid #161616" }}>
+            <span>* Écart prédiction = Prédit − P90 (pas de valeur réelle disponible)</span>
+            {chartData.length > 72 && (
+              <span>· Affichage de 72 / {chartData.length} lignes</span>
+            )}
+          </div>
         </div>
       {/* LSTM — alerts table */}
       {selectedModel === "LSTM Forecasting" && lstmAlerts.length > 0 && (

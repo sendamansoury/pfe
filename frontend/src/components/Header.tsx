@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, TrendingUp, BarChart2, Waves, Activity, Wifi, WifiOff, AlertTriangle, ShieldAlert } from "lucide-react";
 import { useData, type LSTMForecastPredictionRow } from "../context/DataContext";
-import { ALL_LINKS, LINK_STATUS } from "../data/realData";
+import { ALL_LINKS } from "../data/realData";
 
 interface HeaderProps {
   title: string;
@@ -56,10 +56,18 @@ export default function Header({ title, subtitle }: HeaderProps) {
   const allCongestion = useMemo(() => {
     const alerts: any[] = [];
 
-    // Prophet
-    predictions
-      .filter(p => p.congestion === "Alerte" || p.congestion === "Critique")
-      .forEach(p => alerts.push({ ...p, predModel: "Prophet", value: p.yhat }));
+    // Prophet — last 24 per link/direction (matches AnomaliesSection logic)
+    ALL_LINKS.forEach(lk => {
+      (["Inbound", "Outbound"] as const).forEach(dir => {
+        const rows = predictions
+          .filter(p => sameLink(p.link ?? "", lk) && (p.direction === dir || (!p.direction && dir === "Inbound")))
+          .sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || (a.hour ?? "").localeCompare(b.hour ?? ""));
+        rows.slice(-24).forEach(p => {
+          if (p.congestion === "Alerte" || p.congestion === "Critique")
+            alerts.push({ ...p, predModel: "Prophet", value: p.yhat });
+        });
+      });
+    });
 
     // ARIMA + SARIMA
     (["ARIMA", "SARIMA"] as const).forEach(modelName => {
@@ -105,14 +113,20 @@ export default function Header({ title, subtitle }: HeaderProps) {
     });
   }, [predictions, forecastSeries, lstmForecastAlerts, lstmForecastPredictions, trafficP90]);
 
-  // Interface UP/DOWN from LINK_STATUS
+  // Interface UP / WARNING / DOWN based on availability from trafficHourly
   const interfaceNotifs = useMemo(() =>
-    Object.entries(LINK_STATUS).map(([link, s]) => ({
-      link,
-      up: s.statut !== "ALERTE",
-      statut: s.statut,
-    }))
-  , []);
+    ALL_LINKS.map(lk => {
+      const rows = trafficHourly.filter(r => sameLink(r.link, lk));
+      const latest = [...rows].sort((a, b) =>
+        (b.date + b.hour).localeCompare(a.date + a.hour)
+      )[0];
+      const avail = latest?.availability ?? 100;
+      // 100% → UP | 99–100% → WARNING | <99% → DOWN
+      const status: "UP" | "WARNING" | "DOWN" =
+        avail >= 100 ? "UP" : avail >= 99 ? "WARNING" : "DOWN";
+      return { link: lk, status, availability: avail };
+    })
+  , [trafficHourly]);
 
   const CRITICAL_TYPES = new Set([
     "Congestion", "Pic Critique", "Chute Critique", "Anomalie Critique", "Perte Paquets",
@@ -156,8 +170,9 @@ export default function Header({ title, subtitle }: HeaderProps) {
       alerte:   allCongestion.filter(a => a.predModel === m.id && a.congestion === "Alerte").length,
     }))
   , [allCongestion]);
-  const downCount      = interfaceNotifs.filter(i => !i.up).length;
-  const totalBadge     = downCount + congCritique.length + congAlerte.length + totalAnomalies;
+  const downCount    = interfaceNotifs.filter(i => i.status === "DOWN").length;
+  const warnCount    = interfaceNotifs.filter(i => i.status === "WARNING").length;
+  const totalBadge   = downCount + warnCount + congCritique.length + congAlerte.length + totalAnomalies;
 
   // Live clock
   const [now, setNow] = useState(new Date());
@@ -237,8 +252,9 @@ export default function Header({ title, subtitle }: HeaderProps) {
                 {/* Header */}
                 <div className="px-4 py-2.5 flex items-center justify-between" style={{ borderBottom: "1px solid #1f1f1f", background: "#111" }}>
                   <span className="text-xs font-bold uppercase tracking-widest" style={{ color: "#FF8C00" }}>Notifications</span>
-                  <div className="flex gap-1.5">
+                  <div className="flex gap-1.5 flex-wrap">
                     {downCount > 0    && <span className="text-xs px-2 py-0.5 rounded-full font-bold" style={{ background: "rgba(239,68,68,0.12)", color: "#ef4444" }}>{downCount} DOWN</span>}
+                    {warnCount > 0    && <span className="text-xs px-2 py-0.5 rounded-full font-bold" style={{ background: "rgba(245,158,11,0.12)", color: "#f59e0b" }}>{warnCount} WARNING</span>}
                     {congCritique.length > 0 && <span className="text-xs px-2 py-0.5 rounded-full font-bold" style={{ background: "rgba(220,38,38,0.12)", color: "#dc2626" }}>{congCritique.length} Critique</span>}
                     <span className="text-xs px-2 py-0.5 rounded-full font-bold" style={{ background: "#1f1f1f", color: "#555" }}>{totalBadge} total</span>
                   </div>
@@ -253,21 +269,29 @@ export default function Header({ title, subtitle }: HeaderProps) {
                       <span className="text-xs font-bold uppercase tracking-widest" style={{ color: "#444" }}>Interfaces réseau</span>
                     </div>
                     <div className="space-y-1">
-                      {interfaceNotifs.map(n => (
-                        <div key={n.link} className="flex items-center justify-between rounded-lg px-3 py-2"
-                          style={{ background: "#111", border: `1px solid ${n.up ? "#22c55e18" : "#ef444428"}` }}>
-                          <div className="flex items-center gap-2 min-w-0">
-                            {n.up
-                              ? <Wifi    size={12} style={{ color: "#22c55e", flexShrink: 0 }} />
-                              : <WifiOff size={12} style={{ color: "#ef4444", flexShrink: 0 }} />}
-                            <span className="text-xs font-mono truncate" style={{ color: "#bbb" }}>{n.link}</span>
+                      {interfaceNotifs.map(n => {
+                        const isUp   = n.status === "UP";
+                        const isWarn = n.status === "WARNING";
+                        const clr    = isUp ? "#22c55e" : isWarn ? "#f59e0b" : "#ef4444";
+                        return (
+                          <div key={n.link} className="flex items-center justify-between rounded-lg px-3 py-2"
+                            style={{ background: "#111", border: `1px solid ${clr}28` }}>
+                            <div className="flex items-center gap-2 min-w-0">
+                              {isUp || isWarn
+                                ? <Wifi    size={12} style={{ color: clr, flexShrink: 0 }} />
+                                : <WifiOff size={12} style={{ color: clr, flexShrink: 0 }} />}
+                              <span className="text-xs font-mono truncate" style={{ color: "#bbb" }}>{n.link}</span>
+                              <span className="text-xs ml-1 flex-shrink-0" style={{ color: "#444" }}>
+                                {n.availability.toFixed(2)}%
+                              </span>
+                            </div>
+                            <span className="text-xs font-bold px-2 py-0.5 rounded-full ml-2 flex-shrink-0"
+                              style={{ background: `${clr}18`, color: clr }}>
+                              {isUp ? "▲ UP" : isWarn ? "⚠ WARNING" : "▼ DOWN"}
+                            </span>
                           </div>
-                          <span className="text-xs font-bold px-2 py-0.5 rounded-full ml-2 flex-shrink-0"
-                            style={{ background: n.up ? "#22c55e18" : "#ef444418", color: n.up ? "#22c55e" : "#ef4444" }}>
-                            {n.up ? "▲ UP" : "▼ DOWN"}
-                          </span>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
 

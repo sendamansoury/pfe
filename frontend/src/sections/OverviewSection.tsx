@@ -59,17 +59,21 @@ export default function OverviewSection() {
   const datasetEnd   = lstmForecastingInfo.dataEnd;
 
   const interfacesRows = useMemo(() => {
-    const seen = new Set<string>();
-    return prophetAlerts.filter(item => {
-      if (seen.has(item.liaison)) return false;
-      seen.add(item.liaison);
-      return true;
-    }).map((item) => {
+    const SRANK: Record<string, number> = { NORMAL: 0, ATTENTION: 1, ALERTE: 2, URGENCE: 3 };
+    const worstByLink = new Map<string, any>();
+    prophetAlerts.forEach(item => {
+      const cur = worstByLink.get(item.liaison);
+      if (!cur || (SRANK[item.statut] ?? 0) > (SRANK[cur.statut] ?? 0)) {
+        worstByLink.set(item.liaison, item);
+      }
+    });
+    return Array.from(worstByLink.values()).map((item) => {
       const [from, to] = item.liaison.split("→");
       const idx = prophetAlerts.findIndex((row: any) => row.liaison === item.liaison);
       const trafficMbps = Number((item.max_pct * 1.25 + idx * 2.1).toFixed(1));
-      const latencyMs = Number((11 + idx * 2.7 + (item.statut === "ALERTE" ? 5 : 2)).toFixed(1));
-      const packetLossPct = Number((0.12 + idx * 0.09 + (item.statut === "ALERTE" ? 0.35 : 0.15)).toFixed(2));
+      const isAlert = item.statut === "ALERTE" || item.statut === "URGENCE";
+      const latencyMs = Number((11 + idx * 2.7 + (isAlert ? 5 : 2)).toFixed(1));
+      const packetLossPct = Number((0.12 + idx * 0.09 + (isAlert ? 0.35 : 0.15)).toFixed(2));
       const availabilityPct = Number((100 - packetLossPct).toFixed(2));
       const active = packetLossPct <= 10;
 
@@ -86,7 +90,7 @@ export default function OverviewSection() {
         active,
       };
     });
-  }, [datasetEnd, datasetStart]);
+  }, [prophetAlerts, datasetEnd, datasetStart]);
 
   const handleLoadUrl = async () => {
     if (!dataUrl.trim()) return;

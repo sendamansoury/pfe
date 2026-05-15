@@ -9,6 +9,8 @@ function nodeStatus(nodeId: string, prophetAlerts: any[]): { color: string; labe
   const links = prophetAlerts.filter(
     (r) => r.liaison.startsWith(nodeId) || r.liaison.endsWith(nodeId)
   );
+  const hasUrgence = links.some((l: any) => l.statut === "URGENCE");
+  if (hasUrgence) return { color: "#dc2626", label: "URGENCE" };
   const hasAlerte = links.some((l: any) => l.statut === "ALERTE");
   if (hasAlerte) return { color: "#ef4444", label: "ALERTE" };
   const hasAttn = links.some((l: any) => l.statut === "ATTENTION");
