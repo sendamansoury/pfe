@@ -8,7 +8,7 @@ import {
   BarChart, Bar, Cell, LabelList,
 } from "recharts";
 import { ALL_LINKS, type LinkName } from "../data/realData";
-import { useData, type LSTMForecastPredictionRow } from "../context/DataContext";
+import { useData, type LSTMForecastPredictionRow, type LSTMForecastMetricRow } from "../context/DataContext";
 
 // ─── Static model metrics ────────────────────────────────────────────────────
 
@@ -30,14 +30,6 @@ const SARIMA_METRICS: Record<string, { aic: number; bic: number; mae: number; rm
   "GAB_0027→GAB_0016": { aic: 2338.16,  bic: 2345.07,  mae: 47.65,   rmse: 53.82,   mape: 13.88 },
 };
 
-const LSTM_METRICS: Record<string, { in_mae: number; in_rmse: number; in_mape: number; out_mae: number; out_rmse: number; out_mape: number }> = {
-  "GAB_0012→GAB_0016": { in_mae: 0.0,    in_rmse: 0.0001, in_mape: 0.03,  out_mae: 0.0,    out_rmse: 0.0001, out_mape: 0.07 },
-  "GAB_0012→GAB_0027": { in_mae: 434.89, in_rmse: 554.64, in_mape: 18.94, out_mae: 66.08,  out_rmse: 91.22,  out_mape: 15.34 },
-  "GAB_0016→GAB_0012": { in_mae: 0.0001, in_rmse: 0.0001, in_mape: 0.09,  out_mae: 0.0001, out_rmse: 0.0001, out_mape: 0.07 },
-  "GAB_0016→GAB_0027": { in_mae: 65.76,  in_rmse: 79.52,  in_mape: 26.33, out_mae: 12.26,  out_rmse: 15.18,  out_mape: 23.59 },
-  "GAB_0027→GAB_0012": { in_mae: 91.79,  in_rmse: 113.92, in_mape: 24.0,  out_mae: 531.75, out_rmse: 672.32, out_mape: 27.24 },
-  "GAB_0027→GAB_0016": { in_mae: 8.45,   in_rmse: 10.46,  in_mape: 19.9,  out_mae: 50.64,  out_rmse: 63.25,  out_mape: 20.87 },
-};
 
 // ─── Congestion classification ────────────────────────────────────────────────
 
@@ -82,7 +74,7 @@ function classifyLstm(value: number, p90: number): CongLevel {
   const r = value / p90;
   if (r < 1.00) return "Normal";
   if (r < 1.10) return "Attention";
-  if (r < 1.25) return "Alerte";
+  if (r < 1.20) return "Alerte";
   return "Critique";
 }
 
@@ -302,11 +294,11 @@ function ModelTimelineChart({
         )}
         {p90Val > 0 && (
           <ReferenceLine
-            y={p90Val * 1.25}
+            y={p90Val * 1.20}
             stroke={LC_CONG.Critique}
             strokeDasharray="5 3"
             strokeWidth={1.5}
-            label={{ value: "125%", fill: LC_CONG.Critique, fontSize: 7, position: "insideTopRight" }}
+            label={{ value: "×1.20", fill: LC_CONG.Critique, fontSize: 7, position: "insideTopRight" }}
           />
         )}
       </ComposedChart>
@@ -317,13 +309,23 @@ function ModelTimelineChart({
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function PredictionSection() {
-  const { predictions, prophetAlerts, trafficHourly, prophetHistory, forecastSeries, lstmForecastAlerts, lstmForecastPredictions, loading, refresh } = useData();
+  const { predictions, prophetAlerts, trafficHourly, prophetHistory, forecastSeries, lstmForecastAlerts, lstmForecastPredictions, lstmForecastMetrics, loading, refresh } = useData();
 
   const [selectedModel, setSelectedModel] = useState<ForecastModel>("Prophet");
   const [selectedLink, setSelectedLink] = useState<LinkName>("GAB_0012→GAB_0016");
 
   const modelCfg = MODEL_CONFIGS.find((m) => m.id === selectedModel)!;
   const ACCENT = modelCfg.color;
+
+  // ── LSTM metrics from backend (compatible avec lstm_metrics.csv) ─────────────
+  const lstmMetricIn = useMemo(
+    () => lstmForecastMetrics.find((r) => sameLink(r.link, selectedLink) && r.direction === "Inbound"),
+    [lstmForecastMetrics, selectedLink]
+  );
+  const lstmMetricOut = useMemo(
+    () => lstmForecastMetrics.find((r) => sameLink(r.link, selectedLink) && r.direction === "Outbound"),
+    [lstmForecastMetrics, selectedLink]
+  );
 
   // ── P90 thresholds from historical traffic ────────────────────────────────────
   const p90Inbound = useMemo(() => {
@@ -499,24 +501,30 @@ export default function PredictionSection() {
       });
     }
 
-    // LSTM — unified timeline: real + predicted overlaid by timestamp
-    // Historical LSTM predictions overlay on real data; future 24h rows have no real data.
+    // LSTM — real historical traffic + FUTURE 24h predictions only.
     const realMap = new Map(
       trafficHourly
         .filter((r) => sameLink(r.link, selectedLink))
         .map((r) => [`${r.date}_${r.hour}`, r])
     );
+
+    // Always use the last 24 predictions (future forecast from lstm_predictions.csv).
     const predInMap = new Map(
       (lstmForecastPredictions as LSTMForecastPredictionRow[])
         .filter((r) => sameLink(r.link, selectedLink) && r.direction === "Inbound")
+        .sort((a, b) => `${a.date}_${a.hour}`.localeCompare(`${b.date}_${b.hour}`))
+        .slice(-24)
         .map((r) => [`${r.date}_${r.hour}`, r])
     );
     const predOutMap = new Map(
       (lstmForecastPredictions as LSTMForecastPredictionRow[])
         .filter((r) => sameLink(r.link, selectedLink) && r.direction === "Outbound")
+        .sort((a, b) => `${a.date}_${a.hour}`.localeCompare(`${b.date}_${b.hour}`))
+        .slice(-24)
         .map((r) => [`${r.date}_${r.hour}`, r])
     );
-    // Union of all timestamps, sorted chronologically
+
+    // Timeline unifiée : données réelles + prévision future
     const allLstmKeys = [...new Set([...realMap.keys(), ...predInMap.keys(), ...predOutMap.keys()])].sort();
     return allLstmKeys.map((key) => {
       const real = realMap.get(key);
@@ -984,9 +992,10 @@ export default function PredictionSection() {
         return (
           <div className="space-y-3">
             <div className="rounded-xl px-4 py-3" style={{ background: "#0d1117", border: "1px solid #30363d" }}>
-              <p className="text-sm font-bold" style={{ color: "#8b5cf6" }}>Timeline de Congestion Prédite — 24 prochaines heures · LSTM Forecasting</p>
-              <p className="text-xs mt-0.5" style={{ color: "#5a7a92" }}>📅 {fcDate} &nbsp;·&nbsp; {selectedLink}</p>
+              <p className="text-sm font-bold" style={{ color: "#8b5cf6" }}>LSTM Forecasting — Courbes d'interface &amp; Congestion 24h</p>
+              <p className="text-xs mt-0.5" style={{ color: "#5a7a92" }}>📅 {fcDate} &nbsp;·&nbsp; {selectedLink} &nbsp;·&nbsp; Seuils : Normal &lt;P90 · Attention ×1.10 · Alerte ×1.20 · Critique ≥×1.20</p>
             </div>
+
             {dirs.map(({ dir, p90Thr }) => {
               const rows = fcRows.filter((r) => r.direction === dir).slice(-24);
               if (!rows.length) return (
@@ -1014,7 +1023,7 @@ export default function PredictionSection() {
                     <span className="font-normal ml-2" style={{ color: "#888" }}>[ {summary} ]</span>
                   </p>
                   <p className="text-xs mb-3" style={{ color: "#444" }}>
-                    {p90Thr > 0 && `P90 = ${fmtMbps(p90Thr)} Mbps · ×1.10 = ${fmtMbps(p90Thr * 1.10)} · ×1.25 = ${fmtMbps(p90Thr * 1.25)}`}
+                    {p90Thr > 0 && `P90 = ${fmtMbps(p90Thr)} Mbps · ×1.10 (Att) = ${fmtMbps(p90Thr * 1.10)} · ×1.20 (Alerte) = ${fmtMbps(p90Thr * 1.20)}`}
                   </p>
                   <ResponsiveContainer width="100%" height={220}>
                     <BarChart data={annotated} margin={{ top: 22, right: 90, left: 0, bottom: 0 }} barCategoryGap="8%">
@@ -1023,9 +1032,9 @@ export default function PredictionSection() {
                       <YAxis domain={[0, Math.ceil(maxY * 1.05 * 10000) / 10000]} tick={{ fill: "#5a7a92", fontSize: 8 }}
                         axisLine={false} tickLine={false} width={80} tickFormatter={fmtMbps} />
                       <Tooltip content={<ChartTooltip />} cursor={{ fill: "#ffffff08" }} />
-                      {p90Thr > 0 && <ReferenceLine y={p90Thr}        stroke={LC.Attention} strokeDasharray="4 3" strokeWidth={1}   label={{ value: "100% P90", fill: LC.Attention, fontSize: 7, position: "insideTopRight" }} />}
-                      {p90Thr > 0 && <ReferenceLine y={p90Thr * 1.10} stroke={LC.Alerte}    strokeDasharray="4 3" strokeWidth={1}   label={{ value: "110% P90", fill: LC.Alerte,    fontSize: 7, position: "insideTopRight" }} />}
-                      {p90Thr > 0 && <ReferenceLine y={p90Thr * 1.25} stroke={LC.Critique}  strokeDasharray="5 3" strokeWidth={1.5} label={{ value: "125% P90", fill: LC.Critique,  fontSize: 7, position: "insideTopRight" }} />}
+                      {p90Thr > 0 && <ReferenceLine y={p90Thr}        stroke={LC.Attention} strokeDasharray="4 3" strokeWidth={1}   label={{ value: "P90", fill: LC.Attention, fontSize: 7, position: "insideTopRight" }} />}
+                      {p90Thr > 0 && <ReferenceLine y={p90Thr * 1.10} stroke={LC.Alerte}    strokeDasharray="4 3" strokeWidth={1}   label={{ value: "×1.10", fill: LC.Alerte,    fontSize: 7, position: "insideTopRight" }} />}
+                      {p90Thr > 0 && <ReferenceLine y={p90Thr * 1.20} stroke={LC.Critique}  strokeDasharray="5 3" strokeWidth={1.5} label={{ value: "×1.20", fill: LC.Critique,  fontSize: 7, position: "insideTopRight" }} />}
                       <Bar dataKey="value" name={`${dir} (Mbps)`} radius={[2, 2, 0, 0]}>
                         {annotated.map((e, idx) => <Cell key={`lc-${idx}`} fill={e.barColor} fillOpacity={0.9} />)}
                         <LabelList dataKey="hourLabel" position="top" style={{ fill: "#ffffff", fontSize: 7, fontWeight: 600, opacity: 0.75 }} />
@@ -1185,29 +1194,26 @@ export default function PredictionSection() {
             );
           })()}
 
-          {selectedModel === "LSTM Forecasting" && (() => {
-            const lm = LSTM_METRICS[selectedLink];
-            return (
-              <div className="space-y-2">
-                {[
-                  ["Modèle", "LSTM seq2seq"],
-                  ["Horizon", "24 heures"],
-                  ["MAE IN",   lm ? `${lm.in_mae.toFixed(4)} Mbps` : "—"],
-                  ["RMSE IN",  lm ? `${lm.in_rmse.toFixed(4)} Mbps` : "—"],
-                  ["MAPE IN",  lm ? `${lm.in_mape.toFixed(2)} %` : "—"],
-                  ["MAE OUT",  lm ? `${lm.out_mae.toFixed(4)} Mbps` : "—"],
-                  ["RMSE OUT", lm ? `${lm.out_rmse.toFixed(4)} Mbps` : "—"],
-                  ["MAPE OUT", lm ? `${lm.out_mape.toFixed(2)} %` : "—"],
-                ].map(([k, v]) => (
-                  <div key={k} className="flex items-center justify-between text-xs py-1.5"
-                    style={{ borderBottom: "1px solid #1e1e1e" }}>
-                    <span style={{ color: "#555" }}>{k}</span>
-                    <span className="font-mono font-semibold" style={{ color: "#ddd" }}>{v}</span>
-                  </div>
-                ))}
-              </div>
-            );
-          })()}
+          {selectedModel === "LSTM Forecasting" && (
+            <div className="space-y-2">
+              {[
+                ["Modèle", "LSTM seq2seq"],
+                ["Horizon", "24 heures"],
+                ["MAE IN",   lstmMetricIn  ? `${lstmMetricIn.mae_mbps.toFixed(4)} Mbps`  : "—"],
+                ["RMSE IN",  lstmMetricIn  ? `${lstmMetricIn.rmse_mbps.toFixed(4)} Mbps` : "—"],
+                ["MAPE IN",  lstmMetricIn  ? `${lstmMetricIn.mape_pct.toFixed(2)} %`      : "—"],
+                ["MAE OUT",  lstmMetricOut ? `${lstmMetricOut.mae_mbps.toFixed(4)} Mbps`  : "—"],
+                ["RMSE OUT", lstmMetricOut ? `${lstmMetricOut.rmse_mbps.toFixed(4)} Mbps` : "—"],
+                ["MAPE OUT", lstmMetricOut ? `${lstmMetricOut.mape_pct.toFixed(2)} %`      : "—"],
+              ].map(([k, v]) => (
+                <div key={k} className="flex items-center justify-between text-xs py-1.5"
+                  style={{ borderBottom: "1px solid #1e1e1e" }}>
+                  <span style={{ color: "#555" }}>{k}</span>
+                  <span className="font-mono font-semibold" style={{ color: "#ddd" }}>{v}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1324,10 +1330,10 @@ export default function PredictionSection() {
                 {lstmAlerts.map((row) => {
                   const isAlert = row.alert === "True";
                   const c = isAlert ? "#ef4444" : "#22c55e";
-                  const lm = LSTM_METRICS[selectedLink];
-                  const mae  = row.direction === "Inbound" ? lm?.in_mae  : lm?.out_mae;
-                  const rmse = row.direction === "Inbound" ? lm?.in_rmse : lm?.out_rmse;
-                  const mape = row.direction === "Inbound" ? lm?.in_mape : lm?.out_mape;
+                  const lm = row.direction === "Inbound" ? lstmMetricIn : lstmMetricOut;
+                  const mae  = lm?.mae_mbps;
+                  const rmse = lm?.rmse_mbps;
+                  const mape = lm?.mape_pct;
                   return (
                     <tr key={row.direction} style={{ borderBottom: "1px solid #111" }}>
                       <td className="py-3 pl-4 pr-4"><span className="text-xs font-bold" style={{ color: "#ccc" }}>{row.direction}</span></td>

@@ -54,5 +54,6 @@ export const api = {
   getForecastSeries:          () => get<any[]>("/api/forecast-series?limit=4000"),
   getLSTMForecastAlerts:      () => get<any[]>("/api/lstm-forecast-alerts"),
   getLSTMForecastPredictions: () => get<any[]>("/api/lstm-forecast-predictions?limit=8000"),
+  getLSTMForecastMetrics:     () => get<any[]>("/api/lstm-forecast-metrics"),
   getLastUpdated:             () => get<{ ts: string }>("/api/last-updated"),
 };

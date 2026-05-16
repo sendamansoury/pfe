@@ -67,6 +67,14 @@ export interface LSTMForecastPredictionRow {
   predicted_mbps: number;
 }
 
+export interface LSTMForecastMetricRow {
+  link: string;
+  direction: string;
+  mae_mbps: number;
+  rmse_mbps: number;
+  mape_pct: number;
+}
+
 /** Dérivé des prédictions Prophet locales quand /api/traffic est vide ou indisponible. */
 function trafficHourlyFromPredictions(preds: PredictionRow[]): TrafficHourlyRow[] {
   return preds.map((p, i) => {
@@ -103,6 +111,7 @@ interface DataState {
   forecastSeries:            ForecastSeriesRow[];
   lstmForecastAlerts:        LSTMForecastAlertRow[];
   lstmForecastPredictions:   LSTMForecastPredictionRow[];
+  lstmForecastMetrics:       LSTMForecastMetricRow[];
   loading:                   boolean;
   error:                string | null;
   refresh:              () => void;
@@ -123,6 +132,7 @@ const defaultState: DataState = {
   forecastSeries:           [],
   lstmForecastAlerts:       [],
   lstmForecastPredictions:  [],
+  lstmForecastMetrics:      [],
   loading:                  false,
   error:               null,
 };
@@ -156,8 +166,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       api.getForecastSeries(),
       api.getLSTMForecastAlerts(),
       api.getLSTMForecastPredictions(),
+      api.getLSTMForecastMetrics(),
     ])
-      .then(([lstm, prophet, preds, ae, anomalies, historical, devices, traffic, prophetHistory, forecastSeries, lstmForecastAlerts, lstmForecastPredictions]) => {
+      .then(([lstm, prophet, preds, ae, anomalies, historical, devices, traffic, prophetHistory, forecastSeries, lstmForecastAlerts, lstmForecastPredictions, lstmForecastMetrics]) => {
         const trafficRows = (traffic as any[]).map((r: any) => ({ ...r, link: normalizeLink(r.link) }));
         setState({
           lstmAnomalies:            lstm.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
@@ -180,6 +191,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           })(),
           lstmForecastAlerts:       lstmForecastAlerts.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
           lstmForecastPredictions:  lstmForecastPredictions.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
+          lstmForecastMetrics:      lstmForecastMetrics.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
           loading:                  false,
           error:                    null,
         });

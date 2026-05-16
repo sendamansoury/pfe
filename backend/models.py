@@ -171,3 +171,13 @@ class LSTMForecastPrediction(Base):
     hour = Column(String)
     direction = Column(String)
     predicted_mbps = Column(Float)
+
+
+class LSTMForecastMetric(Base):
+    __tablename__ = "lstm_forecast_metrics"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    link = Column(String)
+    direction = Column(String)   # "Inbound" | "Outbound"
+    mae_mbps = Column(Float)
+    rmse_mbps = Column(Float)
+    mape_pct = Column(Float)

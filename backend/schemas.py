@@ -189,3 +189,13 @@ class ProphetHistorySchema(BaseModel):
     traffic_mbps: float
 
     model_config = {"from_attributes": True}
+
+
+class LSTMForecastMetricSchema(BaseModel):
+    link: str
+    direction: str
+    mae_mbps: float
+    rmse_mbps: float
+    mape_pct: float
+
+    model_config = {"from_attributes": True}

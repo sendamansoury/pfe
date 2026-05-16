@@ -396,6 +396,14 @@ def get_lstm_forecast_predictions(
     return q.all()
 
 
+@app.get("/api/lstm-forecast-metrics", response_model=List[schemas.LSTMForecastMetricSchema])
+def get_lstm_forecast_metrics(
+    _user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return db.query(models.LSTMForecastMetric).all()
+
+
 @app.get("/api/last-updated")
 def last_updated():
     return {"ts": _watcher.get_last_updated()}
