@@ -5,7 +5,7 @@ export interface AuthUser {
   id: number;
   username: string;
   email: string;
-  role: "admin" | "engineer";   // comes from DB column — never inferred from email
+  role: "admin" | "engineer" | "monitor";   // comes from DB column — never inferred from email
 }
 
 interface AuthState {
@@ -45,6 +45,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [token, user]);
 
   const logout = useCallback(() => {
+    // Fire-and-forget: log the logout action before clearing state
+    const storedToken = localStorage.getItem(TOKEN_KEY);
+    if (storedToken) {
+      fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${storedToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      }).catch(() => {});
+    }
     setToken(null);
     setUser(null);
   }, []);

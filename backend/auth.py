@@ -64,10 +64,23 @@ def get_current_user(
     }
 
 
+VALID_ROLES = {"admin", "engineer", "monitor"}
+
+
 def require_admin(current_user: dict = Depends(get_current_user)) -> dict:
     if current_user["role"] != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Accès réservé aux administrateurs",
+        )
+    return current_user
+
+
+def require_admin_or_engineer(current_user: dict = Depends(get_current_user)) -> dict:
+    """Blocks monitor role from accessing advanced analytics endpoints."""
+    if current_user["role"] not in ("admin", "engineer"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Accès refusé. Cette ressource n'est pas disponible pour le rôle Monitor.",
         )
     return current_user

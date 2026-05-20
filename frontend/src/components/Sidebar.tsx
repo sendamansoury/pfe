@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import {
   LayoutDashboard, Activity, Brain,
-  ChevronRight, TrendingUp, Bell, LogOut, Shield, Wrench, Users,
+  ChevronRight, TrendingUp, Bell, LogOut, Shield, Wrench, Users, ScrollText, Eye,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 
@@ -24,13 +24,14 @@ const ALL_NAV_GROUPS = [
     items: [
       { id: "ml-models",  label: "Détection Anomalie",     icon: Brain },
       { id: "prediction", label: "Prédiction Congestion",  icon: TrendingUp },
-      { id: "anomalies",  label: "Alertes",                icon: Bell },
+      { id: "anomalies",  label: "Dashboard",              icon: Bell },
     ],
   },
   {
     label: "Administration",
     items: [
-      { id: "users", label: "Gestion des Comptes", icon: Users },
+      { id: "users", label: "Gestion des rôles et permissions", icon: Users },
+      { id: "logs",  label: "Logs",                    icon: ScrollText },
     ],
   },
 ];
@@ -75,7 +76,8 @@ export default function Sidebar({ activeSection, onSectionChange, allowedSection
     items: group.items.filter(item => allowedSections.includes(item.id)),
   })).filter(group => group.items.length > 0);
 
-  const isAdmin = user?.role === "admin";
+  const isAdmin   = user?.role === "admin";
+  const isMonitor = user?.role === "monitor";
 
   return (
     <aside className="fixed left-0 top-0 h-full w-64 flex flex-col z-50"
@@ -97,18 +99,6 @@ export default function Sidebar({ activeSection, onSectionChange, allowedSection
           <p className="text-xs font-semibold text-center leading-tight" style={{ color: "#FF8C00" }}>
             Détection Anomalies &<br />Prédiction Congestion
           </p>
-        </div>
-      </div>
-
-      {/* Live status */}
-      <div className="mx-3 mt-3 px-3 py-2 rounded-lg"
-        style={{ background: "#0d1a0d", border: "1px solid #1a2e1a" }}>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse flex-shrink-0" />
-            <span className="text-xs font-bold text-emerald-400">Surveillance Active</span>
-          </div>
-          <span className="text-xs font-mono font-bold" style={{ color: "#4ade80" }}>{uptime}</span>
         </div>
       </div>
 
@@ -149,14 +139,21 @@ export default function Sidebar({ activeSection, onSectionChange, allowedSection
         {/* Role badge */}
         <div className="mx-1 px-3 py-1.5 rounded-lg flex items-center gap-2"
           style={{
-            background: isAdmin ? "rgba(255,102,0,0.08)" : "rgba(34,197,94,0.08)",
-            border: `1px solid ${isAdmin ? "rgba(255,102,0,0.2)" : "rgba(34,197,94,0.2)"}`,
+            background: isAdmin   ? "rgba(239,68,68,0.08)"
+                      : isMonitor ? "rgba(34,197,94,0.08)"
+                      : "rgba(59,130,246,0.08)",
+            border: `1px solid ${
+              isAdmin   ? "rgba(239,68,68,0.2)"
+            : isMonitor ? "rgba(34,197,94,0.2)"
+            : "rgba(59,130,246,0.2)"}`,
           }}>
-          {isAdmin
-            ? <Shield size={12} style={{ color: "#FF8C00" }} />
-            : <Wrench size={12} style={{ color: "#22c55e" }} />}
-          <span className="text-xs font-semibold" style={{ color: isAdmin ? "#FF8C00" : "#22c55e" }}>
-            {isAdmin ? "Administrateur" : "Ingénieur"}
+          {isAdmin   ? <Shield size={12} style={{ color: "#ef4444" }} />
+         : isMonitor ? <Eye    size={12} style={{ color: "#22c55e" }} />
+         :             <Wrench size={12} style={{ color: "#3b82f6" }} />}
+          <span className="text-xs font-semibold" style={{
+            color: isAdmin ? "#ef4444" : isMonitor ? "#22c55e" : "#3b82f6"
+          }}>
+            {isAdmin ? "Administrateur" : isMonitor ? "Moniteur" : "Ingénieur"}
           </span>
         </div>
 

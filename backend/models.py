@@ -1,8 +1,20 @@
-from sqlalchemy import Column, Integer, String, Float, Text
+from sqlalchemy import Column, Integer, String, Float, Text, Boolean
 try:
     from .database import Base
 except ImportError:
     from database import Base
+
+
+class ActivityLog(Base):
+    __tablename__ = "activity_logs"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    username = Column(String, nullable=False)
+    user_role = Column(String, nullable=False)
+    action = Column(String, nullable=False)
+    details = Column(Text, nullable=True)
+    status = Column(String, default="success")   # "success" | "error" | "warning"
+    ip_address = Column(String, nullable=True)
+    timestamp = Column(String, nullable=False)
 
 
 class User(Base):
@@ -11,7 +23,8 @@ class User(Base):
     username = Column(String, nullable=False)
     email = Column(String, unique=True, nullable=False)
     password_hash = Column(String, nullable=False)
-    role = Column(String, default="engineer")  # "admin" | "engineer"
+    role = Column(String, default="engineer")  # "admin" | "engineer" | "monitor"
+    is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(String)
 
 

@@ -3,7 +3,7 @@ import csv
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import FastAPI, Depends, Query, HTTPException
+from fastapi import FastAPI, Depends, Query, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
@@ -17,8 +17,9 @@ try:
     from . import watcher as _watcher
     from .auth import (
         hash_password, verify_password, create_access_token,
-        get_current_user, require_admin,
+        get_current_user, require_admin, require_admin_or_engineer, VALID_ROLES,
     )
+    from .reports import generate_csv, generate_excel, generate_pdf
 except ImportError:
     import models  # type: ignore
     import schemas  # type: ignore
@@ -27,8 +28,9 @@ except ImportError:
     import watcher as _watcher  # type: ignore
     from auth import (  # type: ignore
         hash_password, verify_password, create_access_token,
-        get_current_user, require_admin,
+        get_current_user, require_admin, require_admin_or_engineer, VALID_ROLES,
     )
+    from reports import generate_csv, generate_excel, generate_pdf  # type: ignore
 
 Base.metadata.create_all(bind=engine)
 seed()
@@ -51,9 +53,51 @@ def _ensure_admin():
     finally:
         db.close()
 
+def _migrate_db():
+    """Add columns introduced after initial schema (SQLite ALTER TABLE)."""
+    from sqlalchemy import text
+    with engine.connect() as conn:
+        for ddl in [
+            "ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1",
+        ]:
+            try:
+                conn.execute(text(ddl))
+                conn.commit()
+            except Exception:
+                pass  # column already exists
+
+_migrate_db()
 _ensure_admin()
 
 _BASE = Path(__file__).parent.parent
+
+
+# ── Activity logging helper ───────────────────────────────────────────────────
+
+def _log_activity(
+    username: str,
+    role: str,
+    action: str,
+    details: str = "",
+    status: str = "success",
+    ip: str = "",
+):
+    db = SessionLocal()
+    try:
+        db.add(models.ActivityLog(
+            username=username,
+            user_role=role,
+            action=action,
+            details=details,
+            status=status,
+            ip_address=ip,
+            timestamp=datetime.utcnow().isoformat(),
+        ))
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
 
 
 def _normalize_link(link: str) -> str:
@@ -149,16 +193,43 @@ if _OUTPUTS.exists():
 # ── Auth routes (public) ──────────────────────────────────────────────────────
 
 @app.post("/api/auth/login", response_model=schemas.LoginResponse)
-def login(body: schemas.LoginRequest, db: Session = Depends(get_db)):
+def login(body: schemas.LoginRequest, request: Request, db: Session = Depends(get_db)):
+    ip = request.client.host if request.client else ""
     user = db.query(models.User).filter(models.User.email == body.email).first()
     if not user or not verify_password(body.password, user.password_hash):
+        _log_activity(
+            username=body.email,
+            role="inconnu",
+            action="Connexion",
+            details="Échec — identifiants incorrects",
+            status="error",
+            ip=ip,
+        )
         raise HTTPException(status_code=401, detail="Email ou mot de passe incorrect")
+    if not getattr(user, "is_active", True):
+        _log_activity(
+            username=user.username,
+            role=user.role,
+            action="Connexion",
+            details="Échec — compte désactivé",
+            status="error",
+            ip=ip,
+        )
+        raise HTTPException(status_code=403, detail="Compte désactivé. Contactez votre administrateur.")
     token = create_access_token({
         "sub": str(user.id),
         "role": user.role,
         "email": user.email,
         "username": user.username,
     })
+    _log_activity(
+        username=user.username,
+        role=user.role,
+        action="Connexion",
+        details=f"Connexion réussie depuis {ip}",
+        status="success",
+        ip=ip,
+    )
     return schemas.LoginResponse(
         access_token=token,
         user=schemas.UserOut.model_validate(user),
@@ -187,13 +258,23 @@ def list_users(
 @app.post("/api/auth/users", response_model=schemas.UserOut)
 def create_user(
     body: schemas.UserCreate,
+    request: Request,
     _admin: dict = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
+    ip = request.client.host if request.client else ""
     if db.query(models.User).filter(models.User.email == body.email).first():
+        _log_activity(
+            username=_admin["username"],
+            role=_admin["role"],
+            action="Création compte",
+            details=f"Échec — email déjà utilisé: {body.email}",
+            status="error",
+            ip=ip,
+        )
         raise HTTPException(status_code=409, detail="Cet email est déjà utilisé")
-    if body.role not in ("admin", "engineer"):
-        raise HTTPException(status_code=400, detail="Rôle invalide. Utilisez 'admin' ou 'engineer'")
+    if body.role not in VALID_ROLES:
+        raise HTTPException(status_code=400, detail="Rôle invalide. Utilisez 'admin', 'engineer' ou 'monitor'")
     user = models.User(
         username=body.username,
         email=body.email,
@@ -204,7 +285,32 @@ def create_user(
     db.add(user)
     db.commit()
     db.refresh(user)
+    _log_activity(
+        username=_admin["username"],
+        role=_admin["role"],
+        action="Création compte",
+        details=f"Compte créé: {body.username} ({body.email}) — rôle: {body.role}",
+        status="success",
+        ip=ip,
+    )
     return user
+
+
+@app.post("/api/auth/logout")
+def logout(
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+):
+    ip = request.client.host if request.client else ""
+    _log_activity(
+        username=current_user["username"],
+        role=current_user["role"],
+        action="Déconnexion",
+        details="Déconnexion volontaire",
+        status="success",
+        ip=ip,
+    )
+    return {"message": "Déconnecté"}
 
 
 @app.post("/api/auth/forgot-password")
@@ -412,3 +518,283 @@ def last_updated():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+# ── Activity Logs routes ──────────────────────────────────────────────────────
+
+@app.post("/api/logs/track")
+def track_activity(
+    body: schemas.LogTrackRequest,
+    request: Request,
+    current_user: dict = Depends(get_current_user),
+):
+    ip = request.client.host if request.client else ""
+    _log_activity(
+        username=current_user["username"],
+        role=current_user["role"],
+        action=body.action,
+        details=body.details or "",
+        status=body.status,
+        ip=ip,
+    )
+    return {"ok": True}
+
+
+# ── Log query helper ─────────────────────────────────────────────────────────
+
+def _build_log_query(
+    db: Session,
+    search: Optional[str]    = None,
+    status: Optional[str]    = None,
+    role: Optional[str]      = None,
+    action: Optional[str]    = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str]   = None,
+):
+    from sqlalchemy import or_
+    q = db.query(models.ActivityLog).order_by(models.ActivityLog.id.desc())
+    if search:
+        like = f"%{search}%"
+        q = q.filter(or_(
+            models.ActivityLog.username.ilike(like),
+            models.ActivityLog.action.ilike(like),
+            models.ActivityLog.details.ilike(like),
+        ))
+    if status:
+        q = q.filter(models.ActivityLog.status == status)
+    if role:
+        q = q.filter(models.ActivityLog.user_role == role)
+    if action:
+        q = q.filter(models.ActivityLog.action == action)
+    if date_from:
+        q = q.filter(models.ActivityLog.timestamp >= date_from)
+    if date_to:
+        q = q.filter(models.ActivityLog.timestamp <= date_to + "T23:59:59")
+    return q
+
+
+def _filters_label(
+    search: Optional[str]    = None,
+    status: Optional[str]    = None,
+    role: Optional[str]      = None,
+    action: Optional[str]    = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str]   = None,
+) -> str:
+    parts = []
+    if search:    parts.append(f"Recherche: {search}")
+    if status:    parts.append(f"Statut: {status}")
+    if role:      parts.append(f"Rôle: {role}")
+    if action:    parts.append(f"Action: {action}")
+    if date_from: parts.append(f"Du: {date_from}")
+    if date_to:   parts.append(f"Au: {date_to}")
+    return " | ".join(parts)
+
+
+# ── Paginated log list ────────────────────────────────────────────────────────
+
+@app.get("/api/logs", response_model=schemas.LogsPageResponse)
+def get_logs(
+    page: int = Query(1, ge=1),
+    limit: int = Query(25, ge=1, le=200),
+    search: Optional[str]    = Query(None),
+    status: Optional[str]    = Query(None),
+    role: Optional[str]      = Query(None),
+    action: Optional[str]    = Query(None),
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str]   = Query(None),
+    _admin: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    q = _build_log_query(db, search, status, role, action, date_from, date_to)
+
+    total = q.count()
+    items = q.offset((page - 1) * limit).limit(limit).all()
+
+    today = datetime.utcnow().date().isoformat()
+    total_logins = db.query(models.ActivityLog).filter(
+        models.ActivityLog.action == "Connexion",
+        models.ActivityLog.status == "success",
+    ).count()
+    actions_today = db.query(models.ActivityLog).filter(
+        models.ActivityLog.timestamp.startswith(today)
+    ).count()
+    errors = db.query(models.ActivityLog).filter(
+        models.ActivityLog.status == "error"
+    ).count()
+
+    return schemas.LogsPageResponse(
+        total=total, items=items,
+        total_logins=total_logins, actions_today=actions_today, errors=errors,
+    )
+
+
+# ── Export endpoints ──────────────────────────────────────────────────────────
+
+@app.get("/api/logs/export/csv")
+def export_logs_csv(
+    search: Optional[str]    = Query(None),
+    status: Optional[str]    = Query(None),
+    role: Optional[str]      = Query(None),
+    action: Optional[str]    = Query(None),
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str]   = Query(None),
+    _admin: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from fastapi.responses import Response
+    logs    = _build_log_query(db, search, status, role, action, date_from, date_to).all()
+    content = generate_csv(logs)
+    fname   = f"rapport_activite_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.csv"
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@app.get("/api/logs/export/excel")
+def export_logs_excel(
+    search: Optional[str]    = Query(None),
+    status: Optional[str]    = Query(None),
+    role: Optional[str]      = Query(None),
+    action: Optional[str]    = Query(None),
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str]   = Query(None),
+    _admin: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from fastapi.responses import Response
+    logs    = _build_log_query(db, search, status, role, action, date_from, date_to).all()
+    summary = _filters_label(search, status, role, action, date_from, date_to)
+    content = generate_excel(logs, summary)
+    fname   = f"rapport_activite_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.xlsx"
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@app.get("/api/logs/export/pdf")
+def export_logs_pdf(
+    search: Optional[str]    = Query(None),
+    status: Optional[str]    = Query(None),
+    role: Optional[str]      = Query(None),
+    action: Optional[str]    = Query(None),
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str]   = Query(None),
+    _admin: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from fastapi.responses import Response
+    logs    = _build_log_query(db, search, status, role, action, date_from, date_to).all()
+    summary = _filters_label(search, status, role, action, date_from, date_to)
+    content = generate_pdf(logs, summary)
+    fname   = f"rapport_activite_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.pdf"
+    return Response(
+        content=content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@app.patch("/api/auth/users/{user_id}", response_model=schemas.UserOut)
+def update_user(
+    user_id: int,
+    body: schemas.UserUpdate,
+    request: Request,
+    _admin: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    ip = request.client.host if request.client else ""
+    user = db.query(models.User).filter(models.User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable")
+    if body.email and body.email != user.email:
+        if db.query(models.User).filter(models.User.email == body.email).first():
+            raise HTTPException(status_code=409, detail="Cet email est déjà utilisé")
+    if body.role and body.role not in VALID_ROLES:
+        raise HTTPException(status_code=400, detail="Rôle invalide")
+    changes = []
+    if body.username and body.username != user.username:
+        changes.append(f"username: {user.username}→{body.username}")
+        user.username = body.username
+    if body.email and body.email != user.email:
+        changes.append(f"email: {user.email}→{body.email}")
+        user.email = body.email
+    if body.role and body.role != user.role:
+        changes.append(f"rôle: {user.role}→{body.role}")
+        user.role = body.role
+    if body.is_active is not None and body.is_active != user.is_active:
+        changes.append(f"actif: {user.is_active}→{body.is_active}")
+        user.is_active = body.is_active
+    if body.password:
+        user.password_hash = hash_password(body.password)
+        changes.append("mot de passe modifié")
+    db.commit()
+    db.refresh(user)
+    _log_activity(
+        username=_admin["username"],
+        role=_admin["role"],
+        action="Modification compte",
+        details=f"Compte modifié: {user.username} — {', '.join(changes) or 'aucun changement'}",
+        status="success",
+        ip=ip,
+    )
+    return user
+
+
+@app.patch("/api/auth/users/{user_id}/toggle-active", response_model=schemas.UserOut)
+def toggle_user_active(
+    user_id: int,
+    request: Request,
+    _admin: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    ip = request.client.host if request.client else ""
+    user = db.query(models.User).filter(models.User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable")
+    if user.email == "admin@orange.tn":
+        raise HTTPException(status_code=403, detail="Le compte admin par défaut ne peut pas être désactivé")
+    user.is_active = not user.is_active
+    db.commit()
+    db.refresh(user)
+    action_label = "Activation compte" if user.is_active else "Désactivation compte"
+    _log_activity(
+        username=_admin["username"],
+        role=_admin["role"],
+        action=action_label,
+        details=f"Compte {user.username} {'activé' if user.is_active else 'désactivé'}",
+        status="success",
+        ip=ip,
+    )
+    return user
+
+
+@app.delete("/api/auth/users/{user_id}")
+def delete_user(
+    user_id: int,
+    request: Request,
+    _admin: dict = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    ip = request.client.host if request.client else ""
+    user = db.query(models.User).filter(models.User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="Utilisateur introuvable")
+    if user.email == "admin@orange.tn":
+        raise HTTPException(status_code=403, detail="Le compte admin par défaut ne peut pas être supprimé")
+    username = user.username
+    db.delete(user)
+    db.commit()
+    _log_activity(
+        username=_admin["username"],
+        role=_admin["role"],
+        action="Suppression compte",
+        details=f"Compte supprimé: {username} (ID {user_id})",
+        status="success",
+        ip=ip,
+    )
+    return {"message": f"Compte {username} supprimé"}

@@ -153,7 +153,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const fetchAll = (silent = false) => {
     if (!silent) setState((s) => ({ ...s, loading: true, error: null }));
 
-    return Promise.all([
+    // allSettled ensures a 403 on restricted endpoints (monitor role) does not
+    // block the other authorized requests from loading.
+    return Promise.allSettled([
       api.getLstmAnomalies(),
       api.getProphetAlerts(),
       api.getPredictions(),
@@ -167,41 +169,63 @@ export function DataProvider({ children }: { children: ReactNode }) {
       api.getLSTMForecastAlerts(),
       api.getLSTMForecastPredictions(),
       api.getLSTMForecastMetrics(),
-    ])
-      .then(([lstm, prophet, preds, ae, anomalies, historical, devices, traffic, prophetHistory, forecastSeries, lstmForecastAlerts, lstmForecastPredictions, lstmForecastMetrics]) => {
-        const trafficRows = (traffic as any[]).map((r: any) => ({ ...r, link: normalizeLink(r.link) }));
-        setState({
-          lstmAnomalies:            lstm.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
-          prophetAlerts:            prophet.map((r: any) => ({ ...r, liaison: normalizeLink(r.liaison) })),
-          predictions:              preds.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
-          autoencoderResults:       ae.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
-          anomalies:                anomalies.map((a: any) => ({ ...a, id: a.id_str, interface: normalizeLink(a.interface) })),
-          historicalAnomalies:      historical,
-          devices:                  devices.map((d: any) => ({ ...d, lastSeen: d.last_seen })),
-          trafficHourly:            trafficRows.length > 0 ? trafficRows : defaultTrafficHourly,
-          prophetHistory:           prophetHistory.map((r: any) => ({ ...r, interface: normalizeLink(r.interface) })),
-          forecastSeries:           (() => {
-            const normalized = (forecastSeries as any[]).map((r: any) => ({ ...r, link: normalizeLink(r.link) }));
-            const seen = new Map<string, any>();
-            normalized.forEach(r => {
-              const key = `${r.model_name}|${r.link}|${r.date}|${r.hour}|${r.direction ?? ""}`;
-              if (!seen.has(key)) seen.set(key, r);
-            });
-            return Array.from(seen.values());
-          })(),
-          lstmForecastAlerts:       lstmForecastAlerts.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
-          lstmForecastPredictions:  lstmForecastPredictions.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
-          lstmForecastMetrics:      lstmForecastMetrics.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
-          loading:                  false,
-          error:                    null,
-        });
-      })
-      .catch((err) => {
-        console.warn("API unavailable, using static data:", err.message);
-        console.error("API Error details:", err);
-        hadErrorRef.current = true;
-        setState((s) => ({ ...s, loading: false, error: "backend_offline" }));
+    ]).then(([lstmR, prophetR, predsR, aeR, anomaliesR, historicalR, devicesR, trafficR, prophetHistoryR, forecastSeriesR, lstmForecastAlertsR, lstmForecastPredictionsR, lstmForecastMetricsR]) => {
+
+      const ok = <T>(r: PromiseSettledResult<T>, fallback: T): T =>
+        r.status === "fulfilled" ? r.value : fallback;
+
+      const lstm             = ok(lstmR,                    defaultLstmAnomalies)   as any[];
+      const prophet          = ok(prophetR,                 defaultProphetAlerts)   as any[];
+      const preds            = ok(predsR,                   defaultPredictions)     as any[];
+      const ae               = ok(aeR,                      defaultAutoencoderResults) as any[];
+      const anomalies        = ok(anomaliesR,               defaultAnomalies)       as any[];
+      const historical       = ok(historicalR,              defaultHistorical)      as any[];
+      const devices          = ok(devicesR,                 defaultDevices)         as any[];
+      const traffic          = ok(trafficR,                 [] as any[])            as any[];
+      const prophetHistory   = ok(prophetHistoryR,          [] as any[])            as any[];
+      const forecastSeries   = ok(forecastSeriesR,          [] as any[])            as any[];
+      const lstmForecastAlerts      = ok(lstmForecastAlertsR,       [] as any[]) as any[];
+      const lstmForecastPredictions = ok(lstmForecastPredictionsR,  [] as any[]) as any[];
+      const lstmForecastMetrics     = ok(lstmForecastMetricsR,      [] as any[]) as any[];
+
+      const anyFailed = [lstmR, predsR, aeR, anomaliesR, historicalR, prophetHistoryR,
+                         forecastSeriesR, lstmForecastPredictionsR, lstmForecastMetricsR]
+                        .some(r => r.status === "rejected");
+      if (anyFailed) hadErrorRef.current = true;
+
+      const trafficRows = traffic.map((r: any) => ({ ...r, link: normalizeLink(r.link) }));
+
+      setState({
+        lstmAnomalies:            lstm.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
+        prophetAlerts:            prophet.map((r: any) => ({ ...r, liaison: normalizeLink(r.liaison) })),
+        predictions:              preds.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
+        autoencoderResults:       ae.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
+        anomalies:                anomalies.map((a: any) => ({ ...a, id: a.id_str, interface: normalizeLink(a.interface) })),
+        historicalAnomalies:      historical,
+        devices:                  devices.map((d: any) => ({ ...d, lastSeen: d.last_seen })),
+        trafficHourly:            trafficRows.length > 0 ? trafficRows : defaultTrafficHourly,
+        prophetHistory:           prophetHistory.map((r: any) => ({ ...r, interface: normalizeLink(r.interface) })),
+        forecastSeries:           (() => {
+          const normalized = forecastSeries.map((r: any) => ({ ...r, link: normalizeLink(r.link) }));
+          const seen = new Map<string, any>();
+          normalized.forEach(r => {
+            const key = `${r.model_name}|${r.link}|${r.date}|${r.hour}|${r.direction ?? ""}`;
+            if (!seen.has(key)) seen.set(key, r);
+          });
+          return Array.from(seen.values());
+        })(),
+        lstmForecastAlerts:       lstmForecastAlerts.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
+        lstmForecastPredictions:  lstmForecastPredictions.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
+        lstmForecastMetrics:      lstmForecastMetrics.map((r: any) => ({ ...r, link: normalizeLink(r.link) })),
+        loading:                  false,
+        error:                    null,
+        refresh:                  () => fetchAll(true),
       });
+    }).catch((err) => {
+      console.warn("API unavailable, using static data:", err.message);
+      hadErrorRef.current = true;
+      setState((s) => ({ ...s, loading: false, error: "backend_offline" }));
+    });
   };
 
   // Initial load

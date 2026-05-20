@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Optional, List
 
 from pydantic import BaseModel
 
@@ -22,8 +22,17 @@ class UserOut(BaseModel):
     username: str
     email: str
     role: str
+    is_active: bool = True
     created_at: Optional[str] = None
     model_config = {"from_attributes": True}
+
+
+class UserUpdate(BaseModel):
+    username: Optional[str] = None
+    email: Optional[str] = None
+    role: Optional[str] = None
+    is_active: Optional[bool] = None
+    password: Optional[str] = None
 
 
 class LoginResponse(BaseModel):
@@ -199,3 +208,32 @@ class LSTMForecastMetricSchema(BaseModel):
     mape_pct: float
 
     model_config = {"from_attributes": True}
+
+
+# ── Activity Logs schemas ─────────────────────────────────────────────────────
+
+class ActivityLogOut(BaseModel):
+    id: int
+    username: str
+    user_role: str
+    action: str
+    details: Optional[str] = None
+    status: str
+    ip_address: Optional[str] = None
+    timestamp: str
+
+    model_config = {"from_attributes": True}
+
+
+class LogTrackRequest(BaseModel):
+    action: str
+    details: Optional[str] = None
+    status: str = "success"
+
+
+class LogsPageResponse(BaseModel):
+    total: int
+    items: List[ActivityLogOut]
+    total_logins: int
+    actions_today: int
+    errors: int

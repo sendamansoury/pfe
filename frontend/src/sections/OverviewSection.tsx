@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Activity, Database, Link2, Network, Upload } from "lucide-react";
 import L from "leaflet";
 import { CircleMarker, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip as MapTooltip } from "react-leaflet";
@@ -55,6 +55,7 @@ export default function OverviewSection() {
   const [loadedSource, setLoadedSource] = useState<string>("Data interne (realData.ts)");
   const [preview, setPreview] = useState<{ rowCount: number; columnCount: number; headers: string[] } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const datasetStart = lstmForecastingInfo.dataStart;
   const datasetEnd   = lstmForecastingInfo.dataEnd;
 
@@ -93,7 +94,10 @@ export default function OverviewSection() {
   }, [prophetAlerts, datasetEnd, datasetStart]);
 
   const handleLoadUrl = async () => {
-    if (!dataUrl.trim()) return;
+    if (!dataUrl.trim()) {
+      fileInputRef.current?.click();
+      return;
+    }
     setLoadingUrl(true);
     setLoadError(null);
     try {
@@ -133,9 +137,6 @@ export default function OverviewSection() {
         <div className="xl:col-span-3 rounded-2xl p-4" style={{ background: "#141414", border: "1px solid #1f1f1f" }}>
           <div className="flex items-center justify-between mb-3">
             <p className="text-sm font-semibold" style={{ color: "#f5f5f5" }}>Acceul — Topologie Tunisie</p>
-            <span className="text-xs px-2 py-1 rounded-full" style={{ background: "#1a1a1a", color: "#555", border: "1px solid #2a2a2a" }}>
-              Interfaces routeurs
-            </span>
           </div>
           <div className="rounded-xl overflow-hidden" style={{ border: "1px solid #2a2a2a", height: "520px" }}>
             <MapContainer
@@ -260,6 +261,7 @@ export default function OverviewSection() {
               <p className="text-xs font-semibold" style={{ color: "#888" }}>Partie 2 — Ouvrir depuis bureau</p>
             </div>
             <input
+              ref={fileInputRef}
               type="file"
               accept=".csv,text/csv"
               onChange={handleFileChange}
