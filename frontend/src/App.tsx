@@ -26,7 +26,7 @@ const sectionMeta: Record<string, { title: string; subtitle: string }> = {
   prediction: { title: "Prédiction de Congestion",            subtitle: "Prévisions Prophet 24h — Valeurs réelles vs prédites — Tableau & graphiques | Orange Tunisie" },
   anomalies:  { title: "Dashboard",                           subtitle: "Congestion Alerte/Critique — tous modèles de prédiction | Orange Tunisie" },
   users:      { title: "Gestion des rôles et permissions",    subtitle: "Gestion des comptes, rôles et contrôle d'accès RBAC | Orange Tunisie" },
-  logs:       { title: "Logs",                                subtitle: "Historique des actions utilisateurs — Connexions, consultations et opérations | Orange Tunisie" },
+  logs:       { title: "Journal d'activité",                  subtitle: "Historique des actions utilisateurs — Connexions, consultations et opérations | Orange Tunisie" },
 };
 
 const SECTION_ACTION: Record<string, string> = {
@@ -36,7 +36,7 @@ const SECTION_ACTION: Record<string, string> = {
   prediction: "Prédiction Congestion consultée",
   anomalies:  "Alertes consultées",
   users:      "Gestion Comptes consultée",
-  logs:       "Logs consultés",
+  logs:       "Journal d'activité consulté",
 };
 
 function Dashboard() {

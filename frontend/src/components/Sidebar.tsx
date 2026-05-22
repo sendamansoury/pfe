@@ -31,7 +31,7 @@ const ALL_NAV_GROUPS = [
     label: "Administration",
     items: [
       { id: "users", label: "Gestion des rôles et permissions", icon: Users },
-      { id: "logs",  label: "Logs",                    icon: ScrollText },
+      { id: "logs",  label: "Journal d'activité",        icon: ScrollText },
     ],
   },
 ];

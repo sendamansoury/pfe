@@ -57,6 +57,62 @@ const EMPTY_FORM = { username: "", email: "", password: "", role: "engineer" };
 const inputCls = "w-full px-3 py-2 rounded-lg text-xs outline-none";
 const inputStyle = { background: "#0d0d0d", color: "#ddd", border: "1px solid #2a2a2a" };
 const labelStyle = { color: "#555" };
+const selectStyle = { ...inputStyle, appearance: "none" as const };
+
+// ── Form fields shared between create and edit ─────────────────────────────
+function FormFields({ form, setForm, isCreate }: {
+  form: typeof EMPTY_FORM;
+  setForm: React.Dispatch<React.SetStateAction<typeof EMPTY_FORM>>;
+  isCreate: boolean;
+}) {
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3">
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-semibold" style={labelStyle}>Nom d'utilisateur</label>
+          <input value={form.username} onChange={e => setForm(f => ({ ...f, username: e.target.value }))}
+            placeholder="ex: john.doe" className={inputCls} style={inputStyle} />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-semibold" style={labelStyle}>Email</label>
+          <input type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
+            placeholder="john@orange.tn" className={inputCls} style={inputStyle} />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-semibold" style={labelStyle}>
+            {isCreate ? "Mot de passe" : "Nouveau mot de passe (optionnel)"}
+          </label>
+          <input type="password" value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
+            placeholder="••••••••" className={inputCls} style={inputStyle} />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-xs font-semibold" style={labelStyle}>Rôle</label>
+          <div className="relative">
+            <select value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))}
+              className={`${inputCls} pr-7`} style={selectStyle}>
+              <option value="engineer">Ingénieur</option>
+              <option value="monitor">Moniteur</option>
+              <option value="admin">Admin</option>
+            </select>
+            <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: "#555" }} />
+          </div>
+        </div>
+      </div>
+      <div className="rounded-lg px-3 py-2 flex items-center gap-2"
+        style={{ background: "#0d0d0d", border: "1px solid #1f1f1f" }}>
+        <span className="text-xs" style={{ color: "#555" }}>Aperçu du rôle :</span>
+        <RoleBadge role={form.role} />
+        <span className="text-xs ml-auto" style={{ color: "#444" }}>
+          {form.role === "admin"    ? "Accès complet + logs + gestion users"
+         : form.role === "engineer" ? "Accès analyses + détection + prédiction"
+         :                            "Accès limité : Vue globale, Analyse, Dashboard"}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 // ── Stat card ─────────────────────────────────────────────────────────────────
 function StatCard({ label, value, color }: { label: string; value: number; color: string }) {
@@ -103,6 +159,7 @@ export default function UsersSection() {
   const [form, setForm]         = useState(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
+  const [modalFeedback, setModalFeedback] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
 
   const [search, setSearch]           = useState("");
   const [filterRole, setFilterRole]   = useState("");
@@ -125,7 +182,7 @@ export default function UsersSection() {
 
   const flash = (type: "ok" | "err", msg: string) => {
     setFeedback({ type, msg });
-    setTimeout(() => setFeedback(null), 3500);
+    if (type === "err") setTimeout(() => setFeedback(null), 3500);
   };
 
   // ── Filtered list ──────────────────────────────────────────────────────────
@@ -158,7 +215,7 @@ export default function UsersSection() {
     setModal("edit");
   };
   const openDelete = (u: UserRow) => { setDeleting(u); setModal("delete"); };
-  const closeModal = () => { setModal(null); setEditing(null); setDeleting(null); };
+  const closeModal = () => { setModal(null); setEditing(null); setDeleting(null); setModalFeedback(null); };
 
   // ── Submit create ──────────────────────────────────────────────────────────
   const handleCreate = async (e: React.FormEvent) => {
@@ -170,11 +227,10 @@ export default function UsersSection() {
     setSubmitting(true);
     try {
       await api.createUser(form as any);
-      flash("ok", `Compte "${form.username}" créé avec succès.`);
-      closeModal();
+      setModalFeedback({ type: "ok", msg: `Compte "${form.username}" créé avec succès.` });
       fetchUsers();
     } catch (err: any) {
-      flash("err", err.message ?? "Erreur lors de la création.");
+      setModalFeedback({ type: "err", msg: err.message ?? "Erreur lors de la création." });
     } finally {
       setSubmitting(false);
     }
@@ -229,57 +285,6 @@ export default function UsersSection() {
     }
   };
 
-  const selectStyle = { ...inputStyle, appearance: "none" as const };
-
-  // ── Form fields shared between create and edit ─────────────────────────────
-  const FormFields = ({ isCreate }: { isCreate: boolean }) => (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3">
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-semibold" style={labelStyle}>Nom d'utilisateur</label>
-          <input value={form.username} onChange={e => setForm(f => ({ ...f, username: e.target.value }))}
-            placeholder="ex: john.doe" className={inputCls} style={inputStyle} />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-semibold" style={labelStyle}>Email</label>
-          <input type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
-            placeholder="john@orange.tn" className={inputCls} style={inputStyle} />
-        </div>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-semibold" style={labelStyle}>
-            {isCreate ? "Mot de passe" : "Nouveau mot de passe (optionnel)"}
-          </label>
-          <input type="password" value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
-            placeholder="••••••••" className={inputCls} style={inputStyle} />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-semibold" style={labelStyle}>Rôle</label>
-          <div className="relative">
-            <select value={form.role} onChange={e => setForm(f => ({ ...f, role: e.target.value }))}
-              className={`${inputCls} pr-7`} style={selectStyle}>
-              <option value="engineer">Ingénieur</option>
-              <option value="monitor">Moniteur</option>
-              <option value="admin">Admin</option>
-            </select>
-            <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: "#555" }} />
-          </div>
-        </div>
-      </div>
-      {/* Role preview */}
-      <div className="rounded-lg px-3 py-2 flex items-center gap-2"
-        style={{ background: "#0d0d0d", border: "1px solid #1f1f1f" }}>
-        <span className="text-xs" style={{ color: "#555" }}>Aperçu du rôle :</span>
-        <RoleBadge role={form.role} />
-        <span className="text-xs ml-auto" style={{ color: "#444" }}>
-          {form.role === "admin"    ? "Accès complet + logs + gestion users"
-         : form.role === "engineer" ? "Accès analyses + détection + prédiction"
-         :                            "Accès limité : Vue globale, Analyse, Dashboard"}
-        </span>
-      </div>
-    </div>
-  );
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
@@ -536,7 +541,18 @@ export default function UsersSection() {
       {modal === "create" && (
         <Modal title="Ajouter un utilisateur" onClose={closeModal}>
           <form onSubmit={handleCreate} className="space-y-4">
-            <FormFields isCreate />
+            <FormFields form={form} setForm={setForm} isCreate />
+            {modalFeedback && (
+              <div className="rounded-lg px-3 py-2 flex items-center gap-2 text-xs font-semibold"
+                style={{
+                  background: modalFeedback.type === "ok" ? "rgba(34,197,94,0.1)" : "rgba(239,68,68,0.1)",
+                  border: `1px solid ${modalFeedback.type === "ok" ? "rgba(34,197,94,0.3)" : "rgba(239,68,68,0.3)"}`,
+                  color: modalFeedback.type === "ok" ? "#22c55e" : "#ef4444",
+                }}>
+                {modalFeedback.type === "ok" ? <CheckCircle size={13} /> : <XCircle size={13} />}
+                {modalFeedback.msg}
+              </div>
+            )}
             <div className="flex items-center gap-3 pt-1">
               <button type="submit" disabled={submitting}
                 className="px-4 py-2 rounded-lg text-xs font-bold"
@@ -557,7 +573,7 @@ export default function UsersSection() {
       {modal === "edit" && editing && (
         <Modal title={`Modifier — ${editing.username}`} onClose={closeModal}>
           <form onSubmit={handleEdit} className="space-y-4">
-            <FormFields isCreate={false} />
+            <FormFields form={form} setForm={setForm} isCreate={false} />
             <div className="flex items-center gap-3 pt-1">
               <button type="submit" disabled={submitting}
                 className="px-4 py-2 rounded-lg text-xs font-bold"

@@ -15,7 +15,7 @@ const ACTION_OPTIONS = [
   "Connexion", "Déconnexion",
   "Vue Globale consultée", "Analyse Réseau consultée",
   "Détection Anomalies consultée", "Prédiction Congestion consultée",
-  "Alertes consultées", "Gestion Comptes consultée", "Logs consultés",
+  "Alertes consultées", "Gestion Comptes consultée", "Journal d'activité consulté",
   "Création compte", "Suppression compte",
 ];
 
