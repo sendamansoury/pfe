@@ -27,9 +27,9 @@ const MODELS = [
     id: "Isolation Forest",
     color: "#06b6d4",
     Icon: ShieldAlert,
-    description: "Forêt d'isolation ensembliste de 100 arbres — isole les points anormaux par coupures récursives aléatoires.",
+    description: "Forêt d'isolation ensembliste de 600 arbres — isole les points anormaux par coupures récursives aléatoires.",
     params: [
-      ["Estimateurs",    "100 arbres d'isolation"],
+      ["Estimateurs",    "600 arbres d'isolation"],
       ["Contamination",  "Auto (adaptatif)"],
       ["Features",       "11 (trafic + dérivés + logs)"],
       ["Méthode",        "Score d'isolation composite"],
@@ -43,7 +43,7 @@ const MODELS = [
     description: "Autoencoder dense (MLP) multi-features — reconstruction MSE pour identifier les déviations du trafic normal.",
     params: [
       ["Architecture",   "Dense 64→32→16→32→64"],
-      ["Features",       "8 (in/out, mcast×2, discard×2, avail, logs)"],
+      ["Features",       "7 (in_log, out_log, mcast×2, discard×2, avail)"],
       ["Méthode",        "MSE de reconstruction"],
       ["Total anomalies","26 / 20 432  (0.13 %)"],
     ],
@@ -54,8 +54,8 @@ const MODELS = [
     Icon: Brain,
     description: "Réseau LSTM encodeur-décodeur — détection par erreur de reconstruction sur séquences de 12 pas (1 h glissante).",
     params: [
-      ["Architecture",   "LSTM 64 → 32 → 32 → 64"],
-      ["Features",       "6 (in/out, mcast×2, discard×2)"],
+      ["Architecture",   "LSTM 128 → 64 → 64 → 128"],
+      ["Features",       "7 (in/out, mcast×2, discard×2, avail)"],
       ["Séquence",       "12 pas · 5 min · 1 h"],
       ["Méthode",        "Erreur de reconstruction"],
       ["Total anomalies","250 / 20 432  (1.22 %)"],
@@ -196,15 +196,24 @@ export default function MLModelsSection() {
     [anomalies, selectedModelId, selectedLink]
   );
 
-  // Mean + std for IN and OUT — used to attribute anomalies to the correct feature
+  // Mean + std for IN and OUT — per-hour mean (same time slot across all days)
   const trafficStats = useMemo(() => {
     const rows = trafficHourly.filter(r => r.link === selectedLink);
-    if (rows.length === 0) return { meanIn: 1, stdIn: 1, meanOut: 1, stdOut: 1 };
+    if (rows.length === 0) return { hourlyMeans: new Map<string, { meanIn: number; meanOut: number }>(), meanIn: 1, stdIn: 1, meanOut: 1, stdOut: 1 };
     const meanIn  = rows.reduce((s, r) => s + r.inbound_mbps,  0) / rows.length;
     const meanOut = rows.reduce((s, r) => s + r.outbound_mbps, 0) / rows.length;
     const stdIn   = Math.sqrt(rows.reduce((s, r) => s + (r.inbound_mbps  - meanIn)  ** 2, 0) / rows.length) || 1;
     const stdOut  = Math.sqrt(rows.reduce((s, r) => s + (r.outbound_mbps - meanOut) ** 2, 0) / rows.length) || 1;
-    return { meanIn, stdIn, meanOut, stdOut };
+    const hourlyMeans = new Map<string, { meanIn: number; meanOut: number }>();
+    for (let h = 0; h < 24; h++) {
+      const hStr = String(h).padStart(2, "0") + ":00";
+      const hr = rows.filter(r => r.hour === hStr);
+      if (hr.length > 0) hourlyMeans.set(hStr, {
+        meanIn:  hr.reduce((s, r) => s + r.inbound_mbps,  0) / hr.length,
+        meanOut: hr.reduce((s, r) => s + r.outbound_mbps, 0) / hr.length,
+      });
+    }
+    return { hourlyMeans, meanIn, stdIn, meanOut, stdOut };
   }, [trafficHourly, selectedLink]);
 
   // Map (date_hour) → best anomaly with feature attribution (IN / OUT / BOTH)
@@ -219,9 +228,12 @@ export default function MLModelsSection() {
         const outMatch = a.description?.match(/OUT ([\d.]+) Mbps/);
         const inVal  = inMatch  ? parseFloat(inMatch[1])  : null;
         const outVal = outMatch ? parseFloat(outMatch[1]) : null;
-        // Normalised deviation: how many σ each feature is from its mean
-        const devIn  = inVal  != null ? Math.abs(inVal  - trafficStats.meanIn)  / trafficStats.stdIn  : 0;
-        const devOut = outVal != null ? Math.abs(outVal - trafficStats.meanOut) / trafficStats.stdOut : 0;
+        const hKey   = a.timestamp.slice(11, 13) + ":00";
+        const hMean  = trafficStats.hourlyMeans.get(hKey);
+        const refIn  = hMean?.meanIn  ?? trafficStats.meanIn;
+        const refOut = hMean?.meanOut ?? trafficStats.meanOut;
+        const devIn  = inVal  != null ? Math.abs(inVal  - refIn)  / trafficStats.stdIn  : 0;
+        const devOut = outVal != null ? Math.abs(outVal - refOut) / trafficStats.stdOut : 0;
         let affectsIn = true, affectsOut = true;
         if (devIn > 0 && devOut > 0) {
           if      (devIn  > devOut * 1.5) { affectsIn = true;  affectsOut = false; }
@@ -299,6 +311,16 @@ export default function MLModelsSection() {
     return c;
   }, [filteredAnomalies]);
 
+  // Isolation Forest adaptive thresholds per liaison (Q99 + 0.5×IQR, bornes [0.88, 0.97])
+  const IF_THRESHOLDS: Record<string, number> = {
+    "GAB_0012→GAB_0016": 0.880,
+    "GAB_0012→GAB_0027": 0.897,
+    "GAB_0016→GAB_0012": 0.940,
+    "GAB_0016→GAB_0027": 0.946,
+    "GAB_0027→GAB_0012": 0.954,
+    "GAB_0027→GAB_0016": 0.970,
+  };
+
   // Per-link threshold
   const modelThreshold = useMemo(() => {
     if (selectedModelId === "LSTM Autoencoder") {
@@ -309,8 +331,12 @@ export default function MLModelsSection() {
       const info = autoencoderResults.find(r => r.link === selectedLink);
       return info ? `MSE ${info.mse_threshold.toFixed(8)}` : "—";
     }
-    if (selectedModelId === "Z-Score") return "3.0 σ (adaptatif)";
-    return "Auto (contamination)";
+    if (selectedModelId === "Z-Score") return "3.0 σ";
+    if (selectedModelId === "Isolation Forest") {
+      const t = IF_THRESHOLDS[selectedLink];
+      return t != null ? t.toFixed(3) : "—";
+    }
+    return "—";
   }, [selectedModelId, selectedLink, lstmAnomalies, autoencoderResults]);
 
   return (
@@ -628,7 +654,7 @@ export default function MLModelsSection() {
             <table className="w-full">
               <thead style={{ background: "#0d0d0d" }}>
                 <tr>
-                  {["Timestamp", "Trafic IN", "Trafic OUT", "Type", "Feature", "Baseline (moy.)", "Score", "Sévérité"].map(h => (
+                  {["Timestamp", "Trafic IN", "Trafic OUT", "Type", "Feature", "Baseline (moy/h)", "Score", "Sévérité"].map(h => (
                     <th key={h}
                       className="text-left text-xs font-semibold uppercase tracking-wider py-3 pl-5 pr-4 whitespace-nowrap"
                       style={{ color: "#444", borderBottom: "1px solid #1a1a1a" }}>
@@ -639,15 +665,18 @@ export default function MLModelsSection() {
               </thead>
               <tbody>
                 {filteredAnomalies.map((a: any, i: number) => {
-                  const col      = sevColor(a.severity);
                   const inMatch  = a.description?.match(/IN ([\d.]+) Mbps/);
                   const outMatch = a.description?.match(/OUT ([\d.]+) Mbps/);
                   const inMbps   = inMatch  ? parseFloat(inMatch[1])  : null;
                   const outMbps  = outMatch ? parseFloat(outMatch[1]) : null;
 
-                  // Feature attribution — same logic as anomalyMap
-                  const devIn  = inMbps  != null ? Math.abs(inMbps  - trafficStats.meanIn)  / trafficStats.stdIn  : 0;
-                  const devOut = outMbps != null ? Math.abs(outMbps - trafficStats.meanOut) / trafficStats.stdOut : 0;
+                  // Feature attribution — per-hour mean as reference
+                  const aHKey   = a.timestamp.slice(11, 13) + ":00";
+                  const aHMean  = trafficStats.hourlyMeans.get(aHKey);
+                  const aRefIn  = aHMean?.meanIn  ?? trafficStats.meanIn;
+                  const aRefOut = aHMean?.meanOut ?? trafficStats.meanOut;
+                  const devIn  = inMbps  != null ? Math.abs(inMbps  - aRefIn)  / trafficStats.stdIn  : 0;
+                  const devOut = outMbps != null ? Math.abs(outMbps - aRefOut) / trafficStats.stdOut : 0;
                   let affectsIn = true, affectsOut = true;
                   if (devIn > 0 && devOut > 0) {
                     if      (devIn  > devOut * 1.5) { affectsIn = true;  affectsOut = false; }
@@ -657,12 +686,14 @@ export default function MLModelsSection() {
                   const featLabel  = affectsIn && affectsOut ? "IN + OUT" : affectsIn ? "Inbound" : "Outbound";
                   const featColor  = affectsIn && affectsOut ? "#f97316"  : affectsIn ? "#6366f1"  : "#22c55e";
 
-                  // Baseline rows: mean + % change for each causing feature
+                  // Baseline rows: per-hour mean + % change for each causing feature
                   const baselineRows: { label: string; mean: number; anomVal: number; color: string }[] = [];
                   if (affectsIn && inMbps != null)
-                    baselineRows.push({ label: "IN", mean: trafficStats.meanIn, anomVal: inMbps, color: "#6366f1" });
+                    baselineRows.push({ label: "IN", mean: aRefIn, anomVal: inMbps, color: "#6366f1" });
                   if (affectsOut && outMbps != null)
-                    baselineRows.push({ label: "OUT", mean: trafficStats.meanOut, anomVal: outMbps, color: "#22c55e" });
+                    baselineRows.push({ label: "OUT", mean: aRefOut, anomVal: outMbps, color: "#22c55e" });
+
+                  const col = sevColor(a.severity);
 
                   return (
                     <tr key={a.id ?? i}
@@ -688,11 +719,35 @@ export default function MLModelsSection() {
                           <span className="ml-1 text-xs" style={{ color: "#dc2626" }}>◀</span>
                         )}
                       </td>
+                      {/* Type column — per-feature type badge */}
                       <td className="py-3 pr-4">
-                        <span className="text-xs px-2 py-0.5 rounded-full"
-                          style={{ background: `${col}15`, color: col, border: `1px solid ${col}30` }}>
-                          {normalizeType(a.type)}
-                        </span>
+                        <div className="space-y-1.5">
+                          {baselineRows.map(b => {
+                            const pct    = b.mean > 0 ? ((b.anomVal - b.mean) / b.mean) * 100 : 0;
+                            const isUp   = pct >= 0;
+                            const absPct = Math.abs(pct);
+                            const bType  = absPct >= 30 ? (isUp ? "Pic Critique"  : "Chute Critique")
+                                         : absPct >= 10 ? (isUp ? "Pic Modéré"    : "Chute Modérée")
+                                         :                (isUp ? "Pic Mineur"    : "Chute Mineure");
+                            const bSev   = absPct >= 30 ? "Critique" : absPct >= 10 ? "Modéré" : "Faible";
+                            const bSevCol = bSev === "Critique" ? "#ef4444" : bSev === "Modéré" ? "#f97316" : "#eab308";
+                            return (
+                              <div key={b.label} className="flex items-center gap-1.5">
+                                <span className="text-xs font-mono font-bold w-6 flex-shrink-0" style={{ color: b.color }}>{b.label}</span>
+                                <span className="text-xs px-1.5 py-0.5 rounded font-semibold"
+                                  style={{ background: `${bSevCol}15`, color: bSevCol, border: `1px solid ${bSevCol}30`, fontSize: "10px" }}>
+                                  {bType}
+                                </span>
+                              </div>
+                            );
+                          })}
+                          {baselineRows.length === 0 && (
+                            <span className="text-xs px-2 py-0.5 rounded-full"
+                              style={{ background: `${col}15`, color: col, border: `1px solid ${col}30` }}>
+                              {normalizeType(a.type)}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       {/* Feature column */}
                       <td className="py-3 pr-4">
@@ -703,22 +758,25 @@ export default function MLModelsSection() {
                         </span>
                       </td>
 
-                      {/* Baseline column */}
+                      {/* Baseline column — mean + % deviation only */}
                       <td className="py-3 pr-4">
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           {baselineRows.map(b => {
-                            const pct     = b.mean > 0 ? ((b.anomVal - b.mean) / b.mean) * 100 : 0;
-                            const isUp    = pct >= 0;
-                            const pctCol  = Math.abs(pct) > 50 ? "#dc2626" : Math.abs(pct) > 20 ? "#f97316" : "#eab308";
+                            const pct    = b.mean > 0 ? ((b.anomVal - b.mean) / b.mean) * 100 : 0;
+                            const isUp   = pct >= 0;
+                            const absPct = Math.abs(pct);
+                            const pctCol = absPct > 50 ? "#dc2626" : absPct > 20 ? "#f97316" : "#eab308";
                             return (
-                              <div key={b.label} className="flex items-center gap-2">
-                                <span className="text-xs font-mono w-6 flex-shrink-0" style={{ color: "#555" }}>{b.label}</span>
-                                <div className="flex flex-col min-w-0">
-                                  <span className="text-xs font-mono" style={{ color: "#666" }}>
-                                    moy. <span style={{ color: b.color }}>{b.mean.toFixed(3)}</span> Mbps
+                              <div key={b.label} className="flex flex-col gap-0.5 border-l-2 pl-2" style={{ borderColor: b.color + "60" }}>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-mono font-bold w-6 flex-shrink-0" style={{ color: b.color }}>{b.label}</span>
+                                  <span className="text-xs font-mono" style={{ color: "#555" }}>
+                                    moy/h <span style={{ color: b.color }}>{b.mean.toFixed(1)}</span> Mbps
                                   </span>
+                                </div>
+                                <div className="pl-7">
                                   <span className="text-xs font-mono font-bold" style={{ color: pctCol }}>
-                                    {isUp ? "▲" : "▼"} {Math.abs(pct).toFixed(1)}% vs moy.
+                                    {isUp ? "▲" : "▼"} {absPct.toFixed(1)}%
                                   </span>
                                 </div>
                               </div>

@@ -479,46 +479,40 @@ def seed_anomaly_events(db):
     # in_pct / out_pct  : pre-computed % change columns (None → compute from mean)
     sources = [
         {
-            # AE/LSTM/IF: variation_in/out_pct = reconstruction error (unsigned, unreliable
-            # for direction AND sometimes for magnitude). Use signed (actual-mean)/mean from
-            # the full results CSV for both direction and severity.
             "path":      BASE / "outputs" / "lstm_autoencoder" / "anomalies_lstm.csv",
-            "full_path": BASE / "outputs" / "autoencoder" / "ae_results.csv",
             "model":     "LSTM Autoencoder",
             "score_col": "anomaly_score_lstm",
             "flag_col":  "is_anomaly_lstm",
             "type_col":  "anomaly_type",
             "in_col":    "in_traffic",
             "out_col":   "out_traffic",
-            "in_pct":    None,   # signed % from (actual - link_mean) / link_mean
-            "out_pct":   None,
-            "signed":    True,
+            "in_pct":    "variation_in_pct",
+            "out_pct":   "variation_out_pct",
+            "signed":    False,
         },
         {
             "path":      BASE / "outputs" / "autoencoder" / "anomalies_ae.csv",
-            "full_path": BASE / "outputs" / "autoencoder" / "ae_results.csv",
             "model":     "Autoencoder",
             "score_col": "anomaly_score_ae",
             "flag_col":  "is_anomaly_ae",
             "type_col":  "anomaly_type",
             "in_col":    "in_traffic",
             "out_col":   "out_traffic",
-            "in_pct":    None,   # signed % from (actual - link_mean) / link_mean
-            "out_pct":   None,
-            "signed":    True,
+            "in_pct":    "variation_in_pct",
+            "out_pct":   "variation_out_pct",
+            "signed":    False,
         },
         {
             "path":      BASE / "outputs" / "isolation_forest" / "anomalies_if.csv",
-            "full_path": BASE / "outputs" / "isolation_forest" / "if_results.csv",
             "model":     "Isolation Forest",
             "score_col": "anomaly_score_if",
             "flag_col":  "is_anomaly_if",
             "type_col":  "anomaly_type",
             "in_col":    "in_traffic",
             "out_col":   "out_traffic",
-            "in_pct":    None,   # signed % from (actual - link_mean) / link_mean
-            "out_pct":   None,
-            "signed":    True,
+            "in_pct":    "variation_in_pct",
+            "out_pct":   "variation_out_pct",
+            "signed":    False,
         },
         {
             # Z-Score: variation_in/out_pct are pre-computed per-row deviations (unsigned).
